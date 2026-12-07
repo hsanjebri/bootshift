@@ -127,6 +127,136 @@
     </section>
   }
 
+  @if (report.value(); as r) {
+    @if (r.scan; as scan) {
+      <section class="card build" aria-labelledby="scan-title">
+        <div class="card-head">
+          <h2 id="scan-title">Scan</h2>
+          @if (scan.eligible) {
+            <span class="difficulty mono" [attr.data-level]="scan.difficulty">{{ scan.difficulty.toLowerCase() }}</span>
+          }
+        </div>
+        @if (!scan.eligible) {
+          <p class="error" role="alert">Not eligible: {{ scan.reason }}</p>
+        } @else {
+          <dl class="stats">
+            <div><dt>Spring Boot</dt><dd class="mono">{{ scan.bootVersion }}</dd></div>
+            <div><dt>Java</dt><dd>{{ scan.javaVersion }}</dd></div>
+            <div><dt>Modules</dt><dd>{{ scan.modules.length }}</dd></div>
+            <div><dt>Starters</dt><dd>{{ scan.starters.length }}</dd></div>
+          </dl>
+          @if (scan.experimental) {
+            <p class="muted note">Spring Boot below 3.5 is experimental: the recipes target 3.5 projects.</p>
+          }
+          @if (scan.dockerTests) {
+            <p class="muted note">Some tests need Docker, which the sandbox does not have. They are listed as not verified.</p>
+          }
+        }
+      </section>
+    }
+
+    @if (r.recipeSteps.length > 0) {
+      <section class="card build" aria-labelledby="recipes-title">
+        <div class="card-head">
+          <h2 id="recipes-title">Recipes</h2>
+          @if (r.diffAvailable) {
+            <button type="button" class="btn ghost sm" (click)="showDiff.set(!showDiff())" [attr.aria-expanded]="showDiff()">
+              {{ showDiff() ? 'Hide diff' : 'View diff' }}
+            </button>
+          }
+        </div>
+        <ul class="steps">
+          @for (step of r.recipeSteps; track step.id) {
+            <li>
+              <div class="step-row">
+                <span class="mono step-name" [title]="step.recipe">{{ recipeName(step.recipe) }}</span>
+                @if (step.outcome !== 'EXITED' || step.exitCode !== 0) {
+                  <span class="error">Failed</span>
+                } @else if (step.commitSha) {
+                  <span class="mono muted">{{ step.commitSha.slice(0, 7) }}</span>
+                  <span class="delta"><span class="plus">+{{ step.insertions }}</span> <span class="minus">-{{ step.deletions }}</span></span>
+                } @else {
+                  <span class="muted">No changes</span>
+                }
+              </div>
+              @if (step.files.length > 0) {
+                <ul class="changed">
+                  @for (file of step.files; track file.path) {
+                    <li>
+                      <span class="ctype" [attr.data-type]="file.changeType">{{ file.changeType.charAt(0) }}</span>
+                      <span class="mono floc" [title]="file.path">{{ file.path }}</span>
+                      <span class="delta"><span class="plus">+{{ file.insertions }}</span> <span class="minus">-{{ file.deletions }}</span></span>
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+        @if (showDiff()) {
+          @if (diff.isLoading()) {
+            <p class="muted note">Loading the diff…</p>
+          } @else if (diff.error()) {
+            <p class="error" role="alert">Could not load the diff.</p>
+          } @else {
+            <pre class="diff" aria-label="Unified diff of the recipe commits">@for (line of diffLines().lines; track $index) {<span [attr.data-kind]="line.kind">{{ line.text }}</span>
+}</pre>
+            @if (diffLines().cut) {
+              <p class="muted note">Only the start of the diff is shown.</p>
+            }
+          }
+        }
+      </section>
+    }
+
+    @if (r.comparison; as c) {
+      <section class="card build" aria-labelledby="comparison-title">
+        <div class="card-head">
+          <h2 id="comparison-title">Before and after</h2>
+          <span class="verdict" [attr.data-verdict]="c.verdict">{{ verdictLabels[c.verdict] }}</span>
+        </div>
+        <dl class="stats">
+          <div><dt>Tests run</dt><dd>{{ c.baseline.testsRun }} → {{ c.after.testsRun }}</dd></div>
+          <div [class.bad]="c.newFailures.length > 0"><dt>New failures</dt><dd>{{ c.newFailures.length }}</dd></div>
+          <div><dt>Fixed</dt><dd>{{ c.fixed.length }}</dd></div>
+          <div><dt>Still failing</dt><dd>{{ c.stillFailing.length }}</dd></div>
+        </dl>
+        @if (c.newFailures.length > 0) {
+          <ul class="failures">
+            @for (f of c.newFailures.slice(0, 10); track f.fingerprint) {
+              <li>
+                <span class="ftype" [attr.data-type]="f.type">{{ failureLabels[f.type] }}</span>
+                <span class="floc mono" [title]="f.file ?? ''">{{ locate(f) }}</span>
+                <span class="fmsg">{{ f.message }}</span>
+              </li>
+            }
+          </ul>
+        }
+        <p class="muted note">Failures that already existed at baseline do not count against the upgrade.</p>
+      </section>
+    }
+
+    @if (r.scan?.reviewByHand?.length) {
+      <section class="card build" aria-labelledby="review-title">
+        <div class="card-head">
+          <h2 id="review-title">Review by hand</h2>
+        </div>
+        <p class="muted note">Behavior changes a passing build cannot prove. Check these before you merge.</p>
+        <ul class="risks">
+          @for (risk of r.scan!.reviewByHand; track risk.id) {
+            <li>
+              <strong>{{ risk.title }}</strong>
+              <p class="muted">{{ risk.detail }}</p>
+              @if (risk.evidence.length > 0) {
+                <p class="mono evidence">{{ risk.evidence.slice(0, 3).join(', ') }}{{ risk.evidence.length > 3 ? ' …' : '' }}</p>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+
   <div class="columns">
     <section class="terminal" aria-labelledby="log-title">
       <div class="terminal-head">

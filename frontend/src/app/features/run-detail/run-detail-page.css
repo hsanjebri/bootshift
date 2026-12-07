@@ -563,6 +563,149 @@ dd {
   font-size: 0.8rem;
 }
 
+/* Report: scan, recipes, comparison, review by hand. */
+.difficulty,
+.verdict {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+}
+
+.difficulty[data-level='EASY'],
+.verdict[data-verdict='PASSES'] {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: transparent;
+}
+
+.difficulty[data-level='MEDIUM'] {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: transparent;
+}
+
+.difficulty[data-level='HARD'],
+.verdict:not([data-verdict='PASSES']) {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+
+.steps,
+.changed,
+.risks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.steps > li {
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.step-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  font-size: 0.85rem;
+}
+
+.step-name {
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.changed {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+}
+
+.changed li {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+
+.ctype {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.ctype[data-type='ADD'] {
+  color: var(--success);
+}
+
+.ctype[data-type='DELETE'] {
+  color: var(--danger);
+}
+
+.delta {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.plus {
+  color: var(--success);
+}
+
+.minus {
+  color: var(--danger);
+}
+
+.diff {
+  margin: 0;
+  max-height: 32rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.diff span {
+  display: inline;
+}
+
+.diff [data-kind='file'] {
+  font-weight: 700;
+}
+
+.diff [data-kind='hunk'],
+.diff [data-kind='meta'] {
+  color: var(--text-muted);
+}
+
+.diff [data-kind='add'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.diff [data-kind='del'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.risks li {
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.risks p {
+  margin: 0.2rem 0 0;
+}
+
+.evidence {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .log li[data-kind='simulated'] .text {
   color: var(--terminal-dim);
   font-style: italic;

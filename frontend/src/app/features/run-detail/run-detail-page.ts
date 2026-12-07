@@ -17,6 +17,7 @@ import { RouterLink } from '@angular/router';
 
 import { BUILD_LABELS, Build, FAILURE_LABELS, describeBuildEvent, locate, sortFailures } from '../../core/build.model';
 import { injectNow } from '../../core/clock';
+import { RunReport, VERDICT_LABELS, parseDiff, recipeName } from '../../core/report.model';
 import { RunEventStream, RunEvents } from '../../core/run-events';
 import { API, RunsApi } from '../../core/runs-api';
 import { Run, RunEvent, RunState, STAGES, STAGE_LABELS, Stage, isTerminal, toneOf } from '../../core/run.model';
@@ -65,6 +66,20 @@ export class RunDetailPage {
   protected readonly locate = locate;
   protected readonly showAllFailures = signal(false);
 
+  protected readonly report = httpResource<RunReport>(() => `${API}/runs/${encodeURIComponent(this.id())}/report`);
+  /** Loaded only once the diff is opened. */
+  protected readonly showDiff = signal(false);
+  protected readonly diff = httpResource.text(() =>
+    this.showDiff() ? `${API}/runs/${encodeURIComponent(this.id())}/diff` : undefined,
+  );
+  protected readonly diffLines = computed(() => parseDiff(this.diff.value() ?? ''));
+  protected readonly verdictLabels = VERDICT_LABELS;
+  protected readonly recipeName = recipeName;
+  /** Reloads the report whenever the scan, a recipe step or a comparison finishes. */
+  private readonly reportEvents = computed(
+    () => this.events().filter((e) => REPORT_EVENTS.includes(e.type)).length,
+  );
+
   /** Prefer the live stream's state; fall back to the loaded run before the first event. */
   protected readonly state = computed<RunState | null>(() => this.timeline().current ?? this.run.value()?.status ?? null);
   protected readonly finished = computed(() => {
@@ -107,6 +122,9 @@ export class RunDetailPage {
     });
     effect(() => {
       if (this.finishedBuilds() > 0) untracked(() => this.builds.reload());
+    });
+    effect(() => {
+      if (this.reportEvents() > 0 || this.stream()?.finished()) untracked(() => this.report.reload());
     });
     // Keep the newest log line in view while following.
     afterRenderEffect(() => {
@@ -169,10 +187,34 @@ function toLogLines(events: readonly RunEvent[]): LogLine[] {
           ? 'Cancel requested; stopping at the next stage boundary'
           : event.type === 'BUILD_FINISHED'
             ? describeBuildEvent(event.payload)
-            : JSON.stringify(event.payload);
+            : (describeReportEvent(event.type, event.payload) ?? JSON.stringify(event.payload));
     lines.push({ id: event.id, at: event.createdAt, stage, kind: kindOf(event.type, text), text });
   }
   return lines;
+}
+
+const REPORT_EVENTS = ['SCAN_FINISHED', 'RECIPE_STEP_FINISHED', 'COMPARISON_FINISHED'];
+
+/** One line for the activity log, from a scan, recipe step or comparison event. */
+export function describeReportEvent(type: string, payload: Record<string, unknown>): string | null {
+  switch (type) {
+    case 'SCAN_FINISHED':
+      return payload['eligible']
+        ? `Scan finished: Spring Boot ${payload['bootVersion']}, ${payload['modules']} module(s), difficulty ${String(payload['difficulty']).toLowerCase()}`
+        : `Scan: not eligible (${payload['reason']})`;
+    case 'RECIPE_STEP_FINISHED': {
+      const name = recipeName(String(payload['recipe']));
+      if (payload['outcome'] !== 'EXITED' || payload['exitCode'] !== 0) return `${name} failed`;
+      return payload['commitSha']
+        ? `${name}: ${payload['files']} file(s) changed (+${payload['insertions']} -${payload['deletions']})`
+        : `${name}: no changes`;
+    }
+    case 'COMPARISON_FINISHED':
+      return `Compared with the baseline: ${VERDICT_LABELS[payload['verdict'] as keyof typeof VERDICT_LABELS] ?? payload['verdict']}`
+        + ` (${payload['newFailures']} new, ${payload['fixed']} fixed, ${payload['stillFailing']} still failing)`;
+    default:
+      return null;
+  }
 }
 
 function kindOf(type: string, text: string): LogLine['kind'] {
