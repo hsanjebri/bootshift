@@ -4,11 +4,12 @@
 
 You point Bootshift at a Maven repo. It records how the project behaves today, runs the OpenRewrite recipes, uses an AI agent to fix what still fails, and opens a PR that explains every change.
 
-> **Status:** Phases 1 and 2 done. Bootshift has a server, a live dashboard, a one-click
-> **Connect GitHub** button and a repository allowlist. It clones a repository and runs
-> its **baseline build in a locked-down sandbox container**, then records test results and
-> fingerprinted failures. Scanning, recipes, the repair agent and pull requests are **not built
-> yet**: those stages are simulated and labelled `[simulated]`. Update this section as phases ship,
+> **Status:** Phases 1 and 2 done; Phase 3 built, its end-to-end check still to run. Bootshift
+> has a server, a live dashboard, a one-click **Connect GitHub** button and a repository
+> allowlist. It clones a repository, runs its **baseline build in a locked-down sandbox
+> container**, scans it for eligibility and risks, applies the **OpenRewrite recipes** as
+> commits, and compares a second build with the baseline. The repair agent and pull requests are
+> **not built yet**: those stages are simulated and labelled `[simulated]`. Update this section as phases ship,
 > and never claim a feature or benchmark before it exists.
 >
 > | Phase | State |
@@ -16,9 +17,10 @@ You point Bootshift at a Maven repo. It records how the project behaves today, r
 > | 0. Prove the idea | Mostly done ([`docs/phase-0.md`](docs/phase-0.md)); raw-model repair test open |
 > | 1. Skeleton | Done |
 > | 2. Sandbox and build | Done ([`docs/phase-2.md`](docs/phase-2.md)) |
+> | 3. Scan and recipes | Built ([`docs/phase-3.md`](docs/phase-3.md)); end-to-end check on `simple-web` pending |
 > | 5. Pull requests | Connect GitHub (app manifest flow) and allowlist pulled forward; no pushes or PRs yet |
 > | 6. Dashboard | Largely pulled forward; no login yet |
-> | 3, 4, 7–11 | Not started |
+> | 4, 7–11 | Not started |
 >
 > **Try it locally:** start Docker, run `docker compose -f deploy/compose.dev.yaml up -d` and
 > `docker build -t bootshift-sandbox:dev sandbox`, then the backend and dashboard
@@ -456,7 +458,13 @@ iteration    id, run_id, number, status, summary, tokens_in, tokens_out,
 
 tool_call    id, iteration_id, tool, arguments, result_summary, status, duration_ms
 
-change       id, run_id, source(RECIPE|AGENT), path, diff_stats, reason, risk
+scan_result  run_id, eligible, reason, experimental, boot_version, java_version, modules,
+             starters, docker_tests, difficulty, review_by_hand, not_verified
+
+recipe_step  id, run_id, step, recipe, outcome, exit_code, duration_ms, commit_sha, log_path
+
+change       id, run_id, source(RECIPE|AGENT), commit_sha, path, old_path, change_type,
+             insertions, deletions, reason, risk
 
 guard_finding id, run_id, rule, severity, path, detail
 
