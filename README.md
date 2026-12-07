@@ -19,6 +19,12 @@ You point Bootshift at a Maven repo. It records how the project behaves today, r
 > | 5. Pull requests | Connect GitHub (app manifest flow) and allowlist pulled forward; no pushes or PRs yet |
 > | 6. Dashboard | Largely pulled forward; no login yet |
 > | 3, 4, 7–11 | Not started |
+>
+> **Try it locally:** start Docker, run `docker compose -f deploy/compose.dev.yaml up -d` and
+> `docker build -t bootshift-sandbox:dev sandbox`, then the backend and dashboard
+> ([`docs/development.md`](docs/development.md)). In the dashboard, click **Connect GitHub**, install
+> the app on a repository, allow it, and start a run. Runs are real by default; set
+> `BOOTSHIFT_PIPELINE_MODE=fake` to simulate every stage without Docker.
 
 ---
 
@@ -478,7 +484,13 @@ All routes use version 1 and require authentication.
 | `GET` | `/api/v1/runs/{id}/report` | Final report |
 | `GET` | `/api/v1/runs/{id}/diff` | Unified diff |
 | `GET` | `/api/v1/runs/{id}/logs/{buildId}` | Redacted build log |
-| `GET`, `POST` | `/api/v1/repositories` | Manage the allowlist |
+| `GET` | `/api/v1/repositories` | The allowlist |
+| `PUT` | `/api/v1/repositories/{owner}/{name}` | Add a repository to the allowlist, or remove it |
+| `GET` | `/api/v1/github/status` | Which GitHub App is connected, and its installations |
+| `GET` | `/api/v1/github/repositories` | Repositories the GitHub App can see |
+| `POST` | `/api/v1/github/manifest` | Start **Connect GitHub**: returns the app manifest to post to GitHub |
+| `GET` | `/api/v1/github/manifest/callback` | GitHub's redirect: saves the new app, then forwards to its install page |
+| `DELETE` | `/api/v1/github/app` | Forget the app saved by Connect GitHub |
 | `GET`, `POST`, `DELETE` | `/api/v1/api-keys` | Manage API keys |
 
 Errors use RFC 9457 Problem Details. `POST /runs` takes an `Idempotency-Key` header, so a retry does not start a second run.
@@ -532,8 +544,8 @@ Use Angular 22 with standalone components, signals and no NgRx.
 | **Runs** | Status, repo, versions, duration, PR link, filters |
 | **New run** | Repo picker, scan preview, confirmation, using Signal Forms |
 | **Run detail** | The main page, described below |
-| **Repositories** | Allowlist |
-| **Settings** | API keys, MCP setup snippet, read-only limits |
+| **Repositories** | Repositories the GitHub App can see, with an allowlist switch each |
+| **Settings** | Connect GitHub, API keys, MCP setup snippet, read-only limits |
 
 **Run detail** has:
 
