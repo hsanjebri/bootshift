@@ -1,12 +1,18 @@
 package dev.bootshift.web;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,10 +24,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import dev.bootshift.build.BuildResultStore;
+import dev.bootshift.recipe.RecipeStore;
 import dev.bootshift.repo.RepositoryName;
 import dev.bootshift.run.Run;
 import dev.bootshift.run.RunService;
 import dev.bootshift.run.StartRun;
+import dev.bootshift.scan.ScanStore;
+import dev.bootshift.workspace.Workspaces;
 
 @RestController
 @RequestMapping("/api/{version}/runs")
@@ -33,10 +42,16 @@ class RunController {
 
     private final RunService runs;
     private final BuildResultStore builds;
+    private final ScanStore scans;
+    private final RecipeStore recipes;
+    private final Workspaces workspaces;
 
-    RunController(RunService runs, BuildResultStore builds) {
+    RunController(RunService runs, BuildResultStore builds, ScanStore scans, RecipeStore recipes, Workspaces workspaces) {
         this.runs = runs;
         this.builds = builds;
+        this.scans = scans;
+        this.recipes = recipes;
+        this.workspaces = workspaces;
     }
 
     @PostMapping(version = ApiVersionConfig.V1)
@@ -68,6 +83,27 @@ class RunController {
     List<BuildResultStore.StoredBuild> builds(@PathVariable UUID id) {
         runs.get(id);
         return builds.list(id);
+    }
+
+    /** The scan, the recipe steps and the latest build compared with the baseline. */
+    @GetMapping(path = "/{id}/report", version = ApiVersionConfig.V1)
+    RunReport report(@PathVariable UUID id) {
+        runs.get(id);
+        return RunReport.of(scans.find(id).orElse(null), recipes.list(id), builds.list(id),
+                Files.isRegularFile(workspaces.file(id, Workspaces.RECIPE_DIFF)));
+    }
+
+    /** The unified diff of every recipe commit against the source commit; 404 before the recipes ran. */
+    @GetMapping(path = "/{id}/diff", version = ApiVersionConfig.V1, produces = MediaType.TEXT_PLAIN_VALUE)
+    ResponseEntity<Resource> diff(@PathVariable UUID id) {
+        runs.get(id);
+        Path file = workspaces.file(id, Workspaces.RECIPE_DIFF);
+        if (!Files.isRegularFile(file)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8))
+                .body(new FileSystemResource(file));
     }
 
     @PostMapping(path = "/{id}/cancel", version = ApiVersionConfig.V1)

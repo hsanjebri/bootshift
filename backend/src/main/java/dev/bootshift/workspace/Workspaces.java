@@ -23,6 +23,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class Workspaces {
 
+    /** The combined recipe diff, kept with the logs for the report. */
+    public static final String RECIPE_DIFF = "recipe.diff";
+
     private static final Logger log = LoggerFactory.getLogger(Workspaces.class);
 
     private final Path root;

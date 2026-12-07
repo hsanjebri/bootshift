@@ -51,7 +51,6 @@ class RealMigrationPipeline implements MigrationPipeline {
     static final String SIMULATED = "[simulated] ";
     /** The Spring Boot version {@code recipe/bootshift-boot-4-1.yml} pins. */
     static final String TARGET_VERSION = "4.1.2";
-    static final String DIFF_FILE = "recipe.diff";
     static final int MAX_DIFF_BYTES = 5 * 1024 * 1024;
 
     private final GitClone git;
@@ -211,7 +210,7 @@ class RealMigrationPipeline implements MigrationPipeline {
     }
 
     private void saveDiff(RunContext run, Path repository, String sourceSha) {
-        Path file = workspaces.file(run.runId(), DIFF_FILE);
+        Path file = workspaces.file(run.runId(), Workspaces.RECIPE_DIFF);
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, WorkingCopy.diff(repository, sourceSha, "HEAD", MAX_DIFF_BYTES));
