@@ -127,6 +127,19 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- Bootshift's own 4.0 -> 4.1 recipe list (references recipes only; bundles none). -->
+            <resource>
+                <directory>../recipe</directory>
+                <targetPath>recipe</targetPath>
+                <includes>
+                    <include>*.yml</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

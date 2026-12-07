@@ -29,14 +29,15 @@ class ArchitectureTest {
     /** README section 5: the sandbox never receives secrets, so it cannot see GitHub credentials code. */
     @ArchTest
     static final ArchRule sandboxAndBuildDoNotKnowGitHub =
-            noClasses().that().resideInAnyPackage("dev.bootshift.sandbox..", "dev.bootshift.build..")
+            noClasses().that().resideInAnyPackage("dev.bootshift.sandbox..", "dev.bootshift.build..", "dev.bootshift.recipe..",
+                            "dev.bootshift.scan..")
                     .should().dependOnClassesThat().resideInAPackage("dev.bootshift.github..");
 
     /** Building blocks stay independent of the run lifecycle; only the pipeline wires them together. */
     @ArchTest
     static final ArchRule buildingBlocksDoNotKnowAboutRuns =
             noClasses().that().resideInAnyPackage("dev.bootshift.sandbox..", "dev.bootshift.build..", "dev.bootshift.git..",
-                            "dev.bootshift.workspace..")
+                            "dev.bootshift.workspace..", "dev.bootshift.recipe..", "dev.bootshift.scan..")
                     .should().dependOnClassesThat().resideInAnyPackage("dev.bootshift.run..", "dev.bootshift.pipeline..");
 
     @ArchTest

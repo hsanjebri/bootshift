@@ -56,6 +56,12 @@ bootshift:
     # fake: every stage is simulated; needs no Docker or GitHub. Used by tests and UI work.
     mode: ${BOOTSHIFT_PIPELINE_MODE:real}
     fake-step-delay: 800ms
+  recipe:
+    # Pinned for reproducible runs (CLAUDE.md, docs/phase-0.md). Recipes are resolved through the
+    # sandbox's Maven proxy at run time; Bootshift bundles none (README section 3).
+    rewrite-plugin-version: 6.46.1
+    rewrite-spring-version: 6.37.1
+    timeout: 30m
   workspace:
     # Working copies (deleted when a run ends) and build logs. Keep it out of synced folders such as OneDrive.
     root: ${BOOTSHIFT_WORKSPACE:${java.io.tmpdir}/bootshift}
