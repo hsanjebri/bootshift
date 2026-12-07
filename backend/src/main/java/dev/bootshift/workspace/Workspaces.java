@@ -51,6 +51,11 @@ public class Workspaces {
         return root.resolve("logs").resolve(runId.toString()).resolve(name + ".log");
     }
 
+    /** A file kept with the run's logs, such as {@code recipe.diff}. */
+    public Path file(UUID runId, String name) {
+        return root.resolve("logs").resolve(runId.toString()).resolve(name);
+    }
+
     /** Deletes the run's working copy. Links are deleted, never followed. */
     public void delete(UUID runId) {
         Path dir = root.resolve("runs").resolve(runId.toString());

@@ -75,6 +75,11 @@ public final class RunContext {
         store.recordDetails(runId, sourceSha, jdk);
     }
 
+    /** Records the Spring Boot versions the run moves between and the recipe versions it used. */
+    public void recordVersions(@Nullable String from, @Nullable String to, @Nullable String recipes) {
+        store.recordVersions(runId, from, to, recipes);
+    }
+
     public boolean isCancelRequested() {
         return store.isCancelRequested(runId);
     }

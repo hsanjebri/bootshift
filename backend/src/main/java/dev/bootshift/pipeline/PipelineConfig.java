@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Configuration;
 
 import dev.bootshift.build.MavenBuild;
 import dev.bootshift.git.GitClone;
+import dev.bootshift.recipe.RecipeEngine;
+import dev.bootshift.recipe.RecipeProperties;
 import dev.bootshift.sandbox.Sandbox;
 import dev.bootshift.sandbox.SandboxProperties;
 
@@ -18,6 +20,11 @@ class PipelineConfig {
     @Bean
     MavenBuild mavenBuild(Sandbox sandbox, SandboxProperties properties) {
         return new MavenBuild(sandbox, properties);
+    }
+
+    @Bean
+    RecipeEngine recipeEngine(Sandbox sandbox, RecipeProperties properties) {
+        return new RecipeEngine(sandbox, properties);
     }
 
     @Bean

@@ -1,6 +1,8 @@
 package dev.bootshift.pipeline;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Optional;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -13,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import dev.bootshift.build.BaselineComparison;
 import dev.bootshift.build.BuildKind;
 import dev.bootshift.build.BuildReport;
 import dev.bootshift.build.BuildResultStore;
@@ -20,25 +23,36 @@ import dev.bootshift.build.FailureType;
 import dev.bootshift.build.JavaVersions;
 import dev.bootshift.build.MavenBuild;
 import dev.bootshift.git.GitClone;
+import dev.bootshift.git.WorkingCopy;
 import dev.bootshift.github.GitHubApp;
+import dev.bootshift.recipe.RecipeEngine;
+import dev.bootshift.recipe.RecipeProperties;
+import dev.bootshift.recipe.RecipeStore;
 import dev.bootshift.repo.RepositoryName;
 import dev.bootshift.run.MigrationPipeline;
 import dev.bootshift.run.RunContext;
 import dev.bootshift.run.RunEvent;
 import dev.bootshift.run.RunState;
 import dev.bootshift.sandbox.Sandbox;
+import dev.bootshift.scan.ProjectScanner;
+import dev.bootshift.scan.ScanReport;
+import dev.bootshift.scan.ScanStore;
 import dev.bootshift.sandbox.Sandbox.Outcome;
 import dev.bootshift.workspace.Workspaces;
 
 /**
- * Clone and baseline for real (Phase 2). The later stages are still simulated and say so in
- * every log line, until Phases 3 to 5 replace them.
+ * Clone, baseline, scan, recipes and verify for real (Phases 2 and 3). Repair, review guards and
+ * the pull request are still simulated and say so in every log line, until Phases 4 and 5.
  */
 @Component
 @ConditionalOnProperty(name = "bootshift.pipeline.mode", havingValue = "real", matchIfMissing = true)
 class RealMigrationPipeline implements MigrationPipeline {
 
     static final String SIMULATED = "[simulated] ";
+    /** The Spring Boot version {@code recipe/bootshift-boot-4-1.yml} pins. */
+    static final String TARGET_VERSION = "4.1.2";
+    static final String DIFF_FILE = "recipe.diff";
+    static final int MAX_DIFF_BYTES = 5 * 1024 * 1024;
 
     private final GitClone git;
     private final GitHubApp github;
@@ -46,16 +60,25 @@ class RealMigrationPipeline implements MigrationPipeline {
     private final BuildResultStore builds;
     private final Sandbox sandbox;
     private final Workspaces workspaces;
+    private final RecipeEngine recipes;
+    private final RecipeStore recipeSteps;
+    private final RecipeProperties recipeProperties;
+    private final ScanStore scans;
     private final Duration simulatedStepDelay;
 
     RealMigrationPipeline(GitClone git, GitHubApp github, MavenBuild maven, BuildResultStore builds, Sandbox sandbox,
-                          Workspaces workspaces, dev.bootshift.run.RunProperties runProperties) {
+                          Workspaces workspaces, RecipeEngine recipes, RecipeStore recipeSteps, RecipeProperties recipeProperties,
+                          ScanStore scans, dev.bootshift.run.RunProperties runProperties) {
         this.git = git;
         this.github = github;
         this.maven = maven;
         this.builds = builds;
         this.sandbox = sandbox;
         this.workspaces = workspaces;
+        this.recipes = recipes;
+        this.recipeSteps = recipeSteps;
+        this.recipeProperties = recipeProperties;
+        this.scans = scans;
         this.simulatedStepDelay = runProperties.pipeline().fakeStepDelay();
     }
 
@@ -64,19 +87,34 @@ class RealMigrationPipeline implements MigrationPipeline {
         UUID id = run.runId();
         try {
             Path repository = workspaces.repository(id);
-            clone(run, repository);
+            GitClone.Cloned cloned = clone(run, repository);
             run.advance(RunState.BASELINE);
-            if (!baseline(run, repository)) {
+            Baseline baseline = baseline(run, repository);
+            if (baseline == null) {
                 return;
             }
-            simulateRest(run);
+            run.advance(RunState.SCANNING);
+            if (!scan(run, repository)) {
+                return;
+            }
+            run.advance(RunState.RECIPE);
+            if (!applyRecipes(run, repository, baseline.jdk(), cloned.sourceSha())) {
+                return;
+            }
+            run.advance(RunState.VERIFY);
+            BaselineComparison comparison = verify(run, repository, baseline);
+            simulateRest(run, comparison);
         } finally {
             workspaces.delete(id);
             sandbox.release(id);
         }
     }
 
-    private void clone(RunContext run, Path repository) {
+    /** The stored baseline build and the JDK it ran with. */
+    record Baseline(UUID buildId, int jdk) {
+    }
+
+    private GitClone.Cloned clone(RunContext run, Path repository) {
         RepositoryName name = RepositoryName.parse(run.repository());
         String token = null;
         if (github.configured()) {
@@ -90,16 +128,17 @@ class RealMigrationPipeline implements MigrationPipeline {
         run.recordDetails(cloned.sourceSha(), null);
         run.log("Cloned " + cloned.baseBranch() + " at " + cloned.sourceSha().substring(0, 7)
                 + " and created " + GitClone.WORK_BRANCH + "; no credentials left in the working copy");
+        return cloned;
     }
 
-    /** Returns false if the run stopped because the baseline does not build. */
-    private boolean baseline(RunContext run, Path repository) throws InterruptedException {
+    /** Returns null if the run stopped because the baseline does not build. */
+    private @Nullable Baseline baseline(RunContext run, Path repository) throws InterruptedException {
         JavaVersions.Selection java;
         try {
             java = JavaVersions.select(repository);
         } catch (JavaVersions.UnsupportedJava e) {
             run.stop(RunState.NOT_ELIGIBLE, e.getMessage());
-            return false;
+            return null;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -121,9 +160,82 @@ class RealMigrationPipeline implements MigrationPipeline {
         String reason = ineligibility(report);
         if (reason != null) {
             run.stop(RunState.NOT_ELIGIBLE, reason);
+            return null;
+        }
+        return new Baseline(buildId, java.jdk());
+    }
+
+    /** Returns false if the run stopped because the project is not eligible. */
+    private boolean scan(RunContext run, Path repository) {
+        ScanReport scan = ProjectScanner.scan(repository);
+        scans.save(run.runId(), scan);
+        run.event(RunEvent.SCAN_FINISHED, scanSummary(scan));
+        if (!scan.eligible()) {
+            run.stop(RunState.NOT_ELIGIBLE, scan.reason());
             return false;
         }
+        run.recordVersions(scan.bootVersion(), TARGET_VERSION, recipeProperties.describe());
+        run.log("Scan: Spring Boot " + scan.bootVersion() + (scan.experimental() ? " (experimental: below 3.5)" : "")
+                + ", " + scan.modules().size() + " module(s), " + scan.starters().size() + " starter(s), difficulty "
+                + scan.difficulty().name().toLowerCase()
+                + (scan.reviewByHand().isEmpty() ? "" : ". " + scan.reviewByHand().size() + " change(s) to review by hand")
+                + (scan.dockerTests() ? ". Docker-based tests cannot pass in the sandbox" : ""));
         return true;
+    }
+
+    /** Returns false if a recipe step failed and the run stopped. */
+    private boolean applyRecipes(RunContext run, Path repository, int jdk, String sourceSha) throws InterruptedException {
+        for (RecipeEngine.Step step : RecipeEngine.Step.values()) {
+            run.log("Recipe: " + step.recipe() + " (" + recipeProperties.describe() + ")");
+            RecipeEngine.Result result = recipes.apply(run.runId(), step, repository, jdk,
+                    workspaces.log(run.runId(), "recipe-" + step.name().toLowerCase()), run::log, run::isCancelRequested);
+            if (result.outcome() == Outcome.CANCELLED) {
+                run.checkCancelled();
+            }
+            Optional<WorkingCopy.Commit> commit = result.succeeded()
+                    ? WorkingCopy.commitAll(repository, step.commitMessage())
+                    : Optional.empty();
+            recipeSteps.save(run.runId(), result, commit);
+            run.event(RunEvent.RECIPE_STEP_FINISHED, stepSummary(result, commit));
+            if (!result.succeeded()) {
+                run.stop(RunState.FAILED, step.recipe() + " failed"
+                        + (result.outcome() == Outcome.TIMED_OUT ? " (timed out)" : " with exit code " + result.exitCode())
+                        + "; see its log");
+                return false;
+            }
+            run.log(commit.map(c -> "Committed " + c.files().size() + " changed file(s) (+" + c.insertions() + " -"
+                    + c.deletions() + ") as " + c.sha().substring(0, 7)).orElse("The recipe changed nothing"));
+        }
+        saveDiff(run, repository, sourceSha);
+        return true;
+    }
+
+    private void saveDiff(RunContext run, Path repository, String sourceSha) {
+        Path file = workspaces.file(run.runId(), DIFF_FILE);
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, WorkingCopy.diff(repository, sourceSha, "HEAD", MAX_DIFF_BYTES));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not save the recipe diff", e);
+        }
+    }
+
+    private BaselineComparison verify(RunContext run, Path repository, Baseline baseline) throws InterruptedException {
+        run.log("Verify: mvn verify on the upgraded project, in the sandbox");
+        BuildReport report = maven.verify(run.runId(), BuildKind.RECIPE, repository, baseline.jdk(),
+                workspaces.log(run.runId(), "verify-recipe"), run::log, run::isCancelRequested);
+        if (report.outcome() == Outcome.CANCELLED) {
+            run.checkCancelled();
+        }
+        UUID buildId = builds.save(run.runId(), 0, report);
+        builds.markNew(buildId, baseline.buildId());
+        run.event(RunEvent.BUILD_FINISHED, summary(buildId, report));
+        BaselineComparison comparison = BaselineComparison.compare(
+                builds.find(run.runId(), baseline.buildId()).orElseThrow(),
+                builds.find(run.runId(), buildId).orElseThrow());
+        run.event(RunEvent.COMPARISON_FINISHED, comparisonSummary(comparison));
+        run.log(comparison.describe());
+        return comparison;
     }
 
     /** README section 6: a baseline that does not compile stops the run. Failing tests are allowed. */
@@ -168,16 +280,52 @@ class RealMigrationPipeline implements MigrationPipeline {
         return payload;
     }
 
-    private void simulateRest(RunContext run) throws InterruptedException {
-        run.advance(RunState.SCANNING);
-        step(run, "Stages after the baseline are simulated until Phases 3 to 5 replace them");
-        run.advance(RunState.RECIPE);
-        step(run, "Applied UpgradeSpringBoot_4_0 and dev.bootshift.UpgradeSpringBoot_4_1");
-        run.advance(RunState.VERIFY);
-        step(run, "Verify: no new failures");
-        run.advance(RunState.REVIEW);
-        step(run, "Review guards passed; no pull request is opened yet");
-        run.advance(RunState.PR_OPENED);
+    static Map<String, Object> scanSummary(ScanReport scan) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eligible", scan.eligible());
+        payload.put("reason", scan.reason());
+        payload.put("bootVersion", scan.bootVersion());
+        payload.put("modules", scan.modules().size());
+        payload.put("difficulty", scan.difficulty().name());
+        payload.put("reviewByHand", scan.reviewByHand().size());
+        return payload;
+    }
+
+    static Map<String, Object> stepSummary(RecipeEngine.Result result, Optional<WorkingCopy.Commit> commit) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("step", result.step().name());
+        payload.put("recipe", result.step().recipe());
+        payload.put("outcome", result.outcome().name());
+        payload.put("exitCode", result.exitCode());
+        payload.put("durationMs", result.duration().toMillis());
+        payload.put("commitSha", commit.map(WorkingCopy.Commit::sha).orElse(null));
+        payload.put("files", commit.map(c -> c.files().size()).orElse(0));
+        payload.put("insertions", commit.map(WorkingCopy.Commit::insertions).orElse(0));
+        payload.put("deletions", commit.map(WorkingCopy.Commit::deletions).orElse(0));
+        return payload;
+    }
+
+    static Map<String, Object> comparisonSummary(BaselineComparison comparison) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("verdict", comparison.verdict().name());
+        payload.put("newFailures", comparison.newFailures().size());
+        payload.put("fixed", comparison.fixed().size());
+        payload.put("stillFailing", comparison.stillFailing().size());
+        return payload;
+    }
+
+    /** Repair (Phase 4), review guards and the pull request (Phase 5) are not built yet. */
+    private void simulateRest(RunContext run, BaselineComparison comparison) throws InterruptedException {
+        if (comparison.passes()) {
+            run.advance(RunState.REVIEW);
+            step(run, "Review guards arrive with Phase 5; no branch is pushed and no pull request is opened yet");
+            run.advance(RunState.PR_OPENED);
+        } else {
+            run.advance(RunState.REPAIR);
+            step(run, "The repair agent arrives with Phase 4; the recipe result stays as it is");
+            step(run, "A draft pull request would list what is left; none is opened until Phase 5");
+            run.stop(RunState.DRAFT, "Verify found problems the recipes did not fix; the repair agent arrives with Phase 4");
+        }
     }
 
     private void step(RunContext run, String message) throws InterruptedException {

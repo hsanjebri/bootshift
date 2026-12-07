@@ -15,6 +15,12 @@ public record RunEvent(long id, UUID runId, String type, JsonNode payload, Insta
     public static final String RECOVERED = "RECOVERED";
     /** A sandbox build finished; the payload summarizes its {@code build_result}. */
     public static final String BUILD_FINISHED = "BUILD_FINISHED";
+    /** The scan finished; the payload summarizes its {@code scan_result}. */
+    public static final String SCAN_FINISHED = "SCAN_FINISHED";
+    /** An OpenRewrite step finished; the payload names its commit and counts. */
+    public static final String RECIPE_STEP_FINISHED = "RECIPE_STEP_FINISHED";
+    /** A build was compared with the baseline; the payload has the verdict and counts. */
+    public static final String COMPARISON_FINISHED = "COMPARISON_FINISHED";
 
     /** True for the event that moves a run into a terminal state; nothing follows it. */
     public boolean isFinal() {

@@ -39,6 +39,17 @@ class RealMigrationPipelineTest {
                         + " Existing failures are recorded and will not count against the upgrade");
     }
 
+    @Test
+    void summarizesAScanForTheEventLog() {
+        var scan = dev.bootshift.scan.ProjectScanner.scan(Path.of("..", "fixtures", "simple-web"));
+
+        assertThat(RealMigrationPipeline.scanSummary(scan))
+                .containsEntry("eligible", true)
+                .containsEntry("bootVersion", "3.5.16")
+                .containsEntry("modules", 1)
+                .containsEntry("reviewByHand", 2);
+    }
+
     private static BuildReport report(Outcome outcome, Failure... failures) {
         int failing = (int) List.of(failures).stream().filter(f -> f.type() == FailureType.TEST).count();
         return new BuildReport(BuildKind.BASELINE, 17, outcome, 0, Duration.ofSeconds(95), 10, failing, 0, List.of(failures),

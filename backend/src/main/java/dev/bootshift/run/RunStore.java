@@ -112,6 +112,19 @@ class RunStore {
                 .update();
     }
 
+    void recordVersions(UUID id, @Nullable String from, @Nullable String to, @Nullable String recipes) {
+        jdbc.sql("""
+                UPDATE run SET from_version = coalesce(:from, from_version), to_version = coalesce(:to, to_version),
+                               recipe_versions = coalesce(:recipes, recipe_versions)
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("from", from)
+                .param("to", to)
+                .param("recipes", recipes)
+                .update();
+    }
+
     /** Flags a non-terminal run for cancellation. Returns false if it is already terminal. */
     boolean requestCancel(UUID id) {
         return jdbc.sql("UPDATE run SET cancel_requested = TRUE WHERE id = :id AND status NOT IN (:terminal)")
