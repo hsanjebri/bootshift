@@ -25,8 +25,11 @@ You point Bootshift at a Maven repo. It records how the project behaves today, r
 > **Try it locally:** start Docker, run `docker compose -f deploy/compose.dev.yaml up -d` and
 > `docker build -t bootshift-sandbox:dev sandbox`, then the backend and dashboard
 > ([`docs/development.md`](docs/development.md)). In the dashboard, click **Connect GitHub**, install
-> the app on a repository, allow it, and start a run. Runs are real by default; set
-> `BOOTSHIFT_PIPELINE_MODE=fake` to simulate every stage without Docker.
+> the app on a repository, allow it, and start a run. The run page shows the baseline, the scan
+> (eligibility, difficulty, review-by-hand risks), each recipe commit with its changed files, the
+> before-and-after comparison, and the diff. Recipe commits stay in the run's working copy: nothing
+> is pushed yet. Runs are real by default; set `BOOTSHIFT_PIPELINE_MODE=fake` to simulate every
+> stage without Docker.
 
 ---
 
@@ -560,7 +563,8 @@ Use Angular 22 with standalone components, signals and no NgRx.
 - A stage timeline that updates live
 - A before-and-after panel for build and test numbers
 - An iteration list where each failure, tool call and patch can be expanded
-- A diff viewer (`diff2html`) with a recipe/agent filter
+- A diff viewer (`diff2html`) with a recipe/agent filter. Phase 3 ships a simpler built-in viewer
+  that colors added and removed lines; `diff2html` and the filter come with agent changes in Phase 4
 - Tabs for "Review by hand" and "Not verified"
 - Streaming logs with search
 
