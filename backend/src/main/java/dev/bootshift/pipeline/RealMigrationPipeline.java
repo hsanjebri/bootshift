@@ -2,6 +2,7 @@ package dev.bootshift.pipeline;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Optional;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -24,6 +25,9 @@ import dev.bootshift.build.JavaVersions;
 import dev.bootshift.build.MavenBuild;
 import dev.bootshift.git.GitClone;
 import dev.bootshift.git.WorkingCopy;
+import dev.bootshift.guard.GuardFinding;
+import dev.bootshift.guard.GuardStore;
+import dev.bootshift.guard.ReviewGuards;
 import dev.bootshift.github.GitHubApp;
 import dev.bootshift.recipe.RecipeEngine;
 import dev.bootshift.recipe.RecipeProperties;
@@ -63,11 +67,12 @@ class RealMigrationPipeline implements MigrationPipeline {
     private final RecipeStore recipeSteps;
     private final RecipeProperties recipeProperties;
     private final ScanStore scans;
+    private final GuardStore guards;
     private final Duration simulatedStepDelay;
 
     RealMigrationPipeline(GitClone git, GitHubApp github, MavenBuild maven, BuildResultStore builds, Sandbox sandbox,
                           Workspaces workspaces, RecipeEngine recipes, RecipeStore recipeSteps, RecipeProperties recipeProperties,
-                          ScanStore scans, dev.bootshift.run.RunProperties runProperties) {
+                          ScanStore scans, GuardStore guards, dev.bootshift.run.RunProperties runProperties) {
         this.git = git;
         this.github = github;
         this.maven = maven;
@@ -78,6 +83,7 @@ class RealMigrationPipeline implements MigrationPipeline {
         this.recipeSteps = recipeSteps;
         this.recipeProperties = recipeProperties;
         this.scans = scans;
+        this.guards = guards;
         this.simulatedStepDelay = runProperties.pipeline().fakeStepDelay();
     }
 
@@ -102,7 +108,8 @@ class RealMigrationPipeline implements MigrationPipeline {
             }
             run.advance(RunState.VERIFY);
             BaselineComparison comparison = verify(run, repository, baseline);
-            simulateRest(run, comparison);
+            List<GuardFinding> findings = guard(run, repository, cloned.sourceSha());
+            simulateRest(run, comparison, ReviewGuards.worst(findings));
         } finally {
             workspaces.delete(id);
             sandbox.release(id);
@@ -279,6 +286,35 @@ class RealMigrationPipeline implements MigrationPipeline {
         return payload;
     }
 
+    /** Runs the review guards on everything the run changed and stores what they found. */
+    private List<GuardFinding> guard(RunContext run, Path repository, String sourceSha) {
+        List<GuardFinding> findings = ReviewGuards.inspect(
+                WorkingCopy.contents(repository, sourceSha, "HEAD", ReviewGuards.MAX_FILE_BYTES));
+        guards.replace(run.runId(), findings);
+        run.event(RunEvent.GUARDS_FINISHED, guardSummary(findings));
+        run.log(describeGuards(findings));
+        return findings;
+    }
+
+    static Map<String, Object> guardSummary(List<GuardFinding> findings) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        for (GuardFinding.Severity severity : GuardFinding.Severity.values()) {
+            payload.put(severity.name().toLowerCase(), findings.stream().filter(f -> f.severity() == severity).count());
+        }
+        return payload;
+    }
+
+    static String describeGuards(List<GuardFinding> findings) {
+        if (findings.isEmpty()) {
+            return "Guards: nothing to report in the final diff";
+        }
+        Map<String, Object> counts = guardSummary(findings);
+        return "Guards: " + counts.get("block") + " refused, " + counts.get("draft") + " draft-only, " + counts.get("review")
+                + " to review, " + counts.get("info") + " listed"
+                + findings.stream().filter(f -> f.severity() == GuardFinding.Severity.BLOCK).findFirst()
+                        .map(f -> ". First refusal: " + f.detail() + " (" + f.path() + ")").orElse("");
+    }
+
     static Map<String, Object> scanSummary(ScanReport scan) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eligible", scan.eligible());
@@ -314,8 +350,15 @@ class RealMigrationPipeline implements MigrationPipeline {
     }
 
     /** Repair (Phase 4), review guards and the pull request (Phase 5) are not built yet. */
-    private void simulateRest(RunContext run, BaselineComparison comparison) throws InterruptedException {
-        if (comparison.passes()) {
+    private void simulateRest(RunContext run, BaselineComparison comparison, GuardFinding.@Nullable Severity worst)
+            throws InterruptedException {
+        boolean guardTripped = worst == GuardFinding.Severity.BLOCK || worst == GuardFinding.Severity.DRAFT;
+        if (comparison.passes() && guardTripped) {
+            run.advance(RunState.REVIEW);
+            run.stop(RunState.DRAFT, worst == GuardFinding.Severity.BLOCK
+                    ? "A review guard refused part of the diff; it will not be pushed"
+                    : "A review guard requires a draft pull request; none is opened until Phase 5");
+        } else if (comparison.passes()) {
             run.advance(RunState.REVIEW);
             step(run, "Review guards arrive with Phase 5; no branch is pushed and no pull request is opened yet");
             run.advance(RunState.PR_OPENED);

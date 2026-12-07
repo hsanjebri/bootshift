@@ -21,6 +21,8 @@ public record RunEvent(long id, UUID runId, String type, JsonNode payload, Insta
     public static final String RECIPE_STEP_FINISHED = "RECIPE_STEP_FINISHED";
     /** A build was compared with the baseline; the payload has the verdict and counts. */
     public static final String COMPARISON_FINISHED = "COMPARISON_FINISHED";
+    /** The review guards checked the final diff; the payload counts findings by severity. */
+    public static final String GUARDS_FINISHED = "GUARDS_FINISHED";
 
     /** True for the event that moves a run into a terminal state; nothing follows it. */
     public boolean isFinal() {
