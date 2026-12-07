@@ -3,7 +3,18 @@ import { Injectable, Signal, computed, inject, signal } from '@angular/core';
 import { API } from './runs-api';
 import { RunEvent, RunState, isTerminal } from './run.model';
 
-const EVENT_TYPES = ['STATE_CHANGED', 'LOG', 'CANCEL_REQUESTED', 'RECOVERED'] as const;
+/** Every event name the server sends (dev.bootshift.run.RunEvent); unlisted names are never delivered. */
+export const EVENT_TYPES = [
+  'STATE_CHANGED',
+  'LOG',
+  'CANCEL_REQUESTED',
+  'RECOVERED',
+  'BUILD_FINISHED',
+  'SCAN_FINISHED',
+  'RECIPE_STEP_FINISHED',
+  'COMPARISON_FINISHED',
+  'GUARDS_FINISHED',
+] as const;
 /** EventSource.CLOSED, inlined so the module also loads where EventSource is not defined (tests). */
 const EVENT_SOURCE_CLOSED = 2;
 
