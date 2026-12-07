@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 
 /**
@@ -125,6 +127,70 @@ public class GitHubApp {
         } catch (RestClientException e) {
             throw new GitHubUnavailable(describe(e), e);
         }
+    }
+
+    /**
+     * A fresh token that can push to one repository and open pull requests on it, and nothing else
+     * (README section 18). It is not cached and expires within an hour; callers must not store it.
+     */
+    public String writeToken(String owner, String name) {
+        GitHubRepository repository = find(owner, name).orElseThrow(() -> new RepositoryNotVisible(owner + "/" + name));
+        try {
+            return api.createScopedToken(appBearer(), repository.installationId(), new GitHubApi.TokenScope(
+                    List.of(repository.name()), Map.of("contents", "write", "pull_requests", "write"))).token();
+        } catch (RestClientException e) {
+            throw new GitHubUnavailable(describe(e), e);
+        }
+    }
+
+    /** What to open: a pull request from {@code head} into {@code base} on one repository. */
+    public record PullRequestRequest(String owner, String name, String head, String base, String title, String body,
+                                     boolean draft) {
+    }
+
+    /**
+     * @param draft   whether GitHub shows it as a draft
+     * @param updated an open pull request from the same branch existed and got the new title and body
+     */
+    public record OpenedPullRequest(String url, int number, boolean draft, boolean updated) {
+    }
+
+    /**
+     * Opens the pull request, or updates the open one from the same branch. Never merges, and never
+     * changes the draft state of an existing pull request. Where GitHub refuses draft pull requests
+     * (private repositories on some plans), it opens a ready one whose title starts with "[Draft]".
+     *
+     * @param token a token from {@link #writeToken}
+     */
+    public OpenedPullRequest openPullRequest(String token, PullRequestRequest request) {
+        String auth = "Bearer " + token;
+        try {
+            List<GitHubApi.PullRequest> open = api.pullRequests(auth, request.owner(), request.name(),
+                    request.owner() + ":" + request.head(), "open");
+            if (!open.isEmpty()) {
+                GitHubApi.PullRequest updated = api.updatePullRequest(auth, request.owner(), request.name(), open.getFirst().number(),
+                        new GitHubApi.PullRequestUpdate(request.title(), request.body()));
+                return new OpenedPullRequest(updated.htmlUrl(), updated.number(), updated.draft(), true);
+            }
+            GitHubApi.PullRequest created;
+            try {
+                created = create(auth, request, request.title(), request.draft());
+            } catch (HttpClientErrorException e) {
+                if (!request.draft() || e.getStatusCode().value() != 422
+                        || !e.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("draft")) {
+                    throw e;
+                }
+                created = create(auth, request, "[Draft] " + request.title(), false);
+            }
+            return new OpenedPullRequest(created.htmlUrl(), created.number(), created.draft(), false);
+        } catch (RestClientException e) {
+            throw new GitHubUnavailable(describe(e), e);
+        }
+    }
+
+    private GitHubApi.PullRequest create(String auth, PullRequestRequest request, String title, boolean draft) {
+        return api.createPullRequest(auth, request.owner(), request.name(),
+                new GitHubApi.NewPullRequest(title, request.head(), request.base(), request.body(), draft));
     }
 
     String installationToken(long installationId) {

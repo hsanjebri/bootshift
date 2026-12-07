@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.ExpectedCount.twice;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import java.net.URI;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -111,6 +114,97 @@ class GitHubAppTest {
         assertThatThrownBy(() -> github.repositories())
                 .isInstanceOf(GitHubApp.GitHubUnavailable.class)
                 .hasMessageNotContaining("Bearer");
+    }
+
+    @Test
+    void writeTokenIsScopedToOneRepositoryWithContentsAndPullRequests() {
+        server.expect(once(), requestTo(API + "/app/installations?per_page=100")).andRespond(json(installations(7)));
+        server.expect(requestTo(API + "/app/installations/7/access_tokens"))
+                .andRespond(json("{\"token\":\"ghs_list\",\"expires_at\":\"2026-11-14T13:00:00Z\"}"));
+        server.expect(requestTo(API + "/installation/repositories?per_page=100&page=1")).andRespond(json(repositories(2, 0)));
+        server.expect(requestTo(API + "/app/installations/7/access_tokens"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.repositories").value(org.hamcrest.Matchers.contains("repo-1")))
+                .andExpect(jsonPath("$.permissions.contents").value("write"))
+                .andExpect(jsonPath("$.permissions.pull_requests").value("write"))
+                .andExpect(jsonPath("$.permissions.length()").value(2))
+                .andRespond(json("{\"token\":\"ghs_write\",\"expires_at\":\"2026-11-14T13:00:00Z\"}"));
+
+        assertThat(github.writeToken("hsanjebri", "repo-1")).isEqualTo("ghs_write");
+        server.verify();
+    }
+
+    @Test
+    void opensADraftPullRequestWhenNoneIsOpen() {
+        server.expect(requestTo(API + "/repos/o/r/pulls?head=o%3Abootshift%2Fspring-boot-4&state=open"))
+                .andExpect(header("Authorization", "Bearer ghs_write"))
+                .andRespond(json("[]"));
+        server.expect(requestTo(API + "/repos/o/r/pulls"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.head").value("bootshift/spring-boot-4"))
+                .andExpect(jsonPath("$.base").value("main"))
+                .andExpect(jsonPath("$.draft").value(true))
+                .andExpect(jsonPath("$.title").value("Upgrade"))
+                .andRespond(json(pullRequest(12, true)));
+
+        GitHubApp.OpenedPullRequest opened = github.openPullRequest("ghs_write", request(true));
+
+        assertThat(opened).isEqualTo(new GitHubApp.OpenedPullRequest("https://github.com/o/r/pull/12", 12, true, false));
+        server.verify();
+    }
+
+    @Test
+    void updatesTheOpenPullRequestFromTheSameBranch() {
+        server.expect(requestTo(API + "/repos/o/r/pulls?head=o%3Abootshift%2Fspring-boot-4&state=open"))
+                .andRespond(json("[" + pullRequest(9, false) + "]"));
+        server.expect(requestTo(API + "/repos/o/r/pulls/9"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(jsonPath("$.body").value("Body"))
+                .andExpect(jsonPath("$.draft").doesNotExist())
+                .andRespond(json(pullRequest(9, false)));
+
+        GitHubApp.OpenedPullRequest opened = github.openPullRequest("ghs_write", request(true));
+
+        assertThat(opened.updated()).isTrue();
+        assertThat(opened.number()).isEqualTo(9);
+        server.verify();
+    }
+
+    @Test
+    void fallsBackToAMarkedReadyPullRequestWhereDraftsAreNotSupported() {
+        server.expect(requestTo(API + "/repos/o/r/pulls?head=o%3Abootshift%2Fspring-boot-4&state=open")).andRespond(json("[]"));
+        server.expect(requestTo(API + "/repos/o/r/pulls"))
+                .andExpect(jsonPath("$.draft").value(true))
+                .andRespond(withStatus(HttpStatusCode.valueOf(422)).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"Draft pull requests are not supported in this repository.\"}"));
+        server.expect(requestTo(API + "/repos/o/r/pulls"))
+                .andExpect(jsonPath("$.draft").value(false))
+                .andExpect(jsonPath("$.title").value("[Draft] Upgrade"))
+                .andRespond(json(pullRequest(13, false)));
+
+        assertThat(github.openPullRequest("ghs_write", request(true)).number()).isEqualTo(13);
+        server.verify();
+    }
+
+    @Test
+    void otherPullRequestErrorsAreReportedWithoutTheToken() {
+        server.expect(requestTo(API + "/repos/o/r/pulls?head=o%3Abootshift%2Fspring-boot-4&state=open")).andRespond(json("[]"));
+        server.expect(requestTo(API + "/repos/o/r/pulls"))
+                .andRespond(withStatus(HttpStatusCode.valueOf(422)).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"No commits between main and bootshift/spring-boot-4\"}"));
+
+        assertThatThrownBy(() -> github.openPullRequest("ghs_write", request(false)))
+                .isInstanceOf(GitHubApp.GitHubUnavailable.class)
+                .hasMessageNotContaining("ghs_write");
+    }
+
+    private static GitHubApp.PullRequestRequest request(boolean draft) {
+        return new GitHubApp.PullRequestRequest("o", "r", "bootshift/spring-boot-4", "main", "Upgrade", "Body", draft);
+    }
+
+    private static String pullRequest(int number, boolean draft) {
+        return "{\"number\":" + number + ",\"html_url\":\"https://github.com/o/r/pull/" + number + "\",\"draft\":" + draft
+                + ",\"state\":\"open\"}";
     }
 
     static GitHubCredentials credentials(GitHubProperties properties) {
