@@ -42,7 +42,8 @@ needs Docker and has **not run yet**, so the phase is not marked done.
 ## Evidence
 
 - `ProjectScannerTest` (9): `simple-web` and `security-chain` are eligible with the expected
-  versions, starters and risks; Gradle, Kotlin, Boot 4, Java 11 and a missing POM are refused.
+  versions, starters and risks; Gradle, Kotlin, Boot 4, Boot 2, Java 11, an unknown Boot version,
+  an unreadable POM and a POM with a DOCTYPE are refused; Boot 3.4 is marked experimental.
 - `WorkingCopyTest` (4): commits are authored by Bootshift with correct per-file stats,
   `target/` and `.bootshift/` are never committed, a failing `pre-commit` hook is not run, and long
   diffs are cut.
