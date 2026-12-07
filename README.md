@@ -4,13 +4,15 @@
 
 You point Bootshift at a Maven repo. It records how the project behaves today, runs the OpenRewrite recipes, uses an AI agent to fix what still fails, and opens a PR that explains every change.
 
-> **Status:** Phases 1 and 2 done; Phase 3 built, its end-to-end check still to run. Bootshift
-> has a server, a live dashboard, a one-click **Connect GitHub** button and a repository
-> allowlist. It clones a repository, runs its **baseline build in a locked-down sandbox
-> container**, scans it for eligibility and risks, applies the **OpenRewrite recipes** as
-> commits, and compares a second build with the baseline. The repair agent and pull requests are
-> **not built yet**: those stages are simulated and labelled `[simulated]`. Update this section as phases ship,
-> and never claim a feature or benchmark before it exists.
+> **Status:** Phases 1 and 2 done; Phases 3 and 5 built, their end-to-end checks still to run.
+> Bootshift has a server, a live dashboard, a one-click **Connect GitHub** button and a
+> repository allowlist. It clones a repository, runs its **baseline build in a locked-down
+> sandbox container**, scans it for eligibility and risks, applies the **OpenRewrite recipes** as
+> commits, compares a second build with the baseline, checks the final diff with **review guards
+> in code**, then pushes its branch and opens a **pull request** (a draft when something is
+> left). The repair agent is **not built yet**: that stage is simulated and labelled
+> `[simulated]`. Update this section as phases ship, and never claim a feature or benchmark
+> before it exists.
 >
 > | Phase | State |
 > |---|---|
@@ -18,7 +20,7 @@ You point Bootshift at a Maven repo. It records how the project behaves today, r
 > | 1. Skeleton | Done |
 > | 2. Sandbox and build | Done ([`docs/phase-2.md`](docs/phase-2.md)) |
 > | 3. Scan and recipes | Built ([`docs/phase-3.md`](docs/phase-3.md)); end-to-end check on `simple-web` pending |
-> | 5. Pull requests | Connect GitHub (app manifest flow) and allowlist pulled forward; no pushes or PRs yet |
+> | 5. Pull requests | Built ([`docs/phase-5.md`](docs/phase-5.md)): review guards, PR body, push and PR; a real PR on a test repo pending |
 > | 6. Dashboard | Largely pulled forward; no login yet |
 > | 4, 7–11 | Not started |
 >
@@ -27,8 +29,9 @@ You point Bootshift at a Maven repo. It records how the project behaves today, r
 > ([`docs/development.md`](docs/development.md)). In the dashboard, click **Connect GitHub**, install
 > the app on a repository, allow it, and start a run. The run page shows the baseline, the scan
 > (eligibility, difficulty, review-by-hand risks), each recipe commit with its changed files, the
-> before-and-after comparison, and the diff. Recipe commits stay in the run's working copy: nothing
-> is pushed yet. Runs are real by default; set `BOOTSHIFT_PIPELINE_MODE=fake` to simulate every
+> before-and-after comparison, the guard findings, the diff, and a link to the pull request.
+> Bootshift pushes only `bootshift/spring-boot-4`, never force-pushes and never merges. Runs are
+> real by default; set `BOOTSHIFT_PIPELINE_MODE=fake` to simulate every
 > stage without Docker.
 
 ---
