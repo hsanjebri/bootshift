@@ -18,7 +18,11 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.diff.Edit;
+import org.eclipse.jgit.diff.RawText;
 import org.eclipse.jgit.diff.RawTextComparator;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
@@ -27,6 +31,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.util.io.NullOutputStream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Commits and diffs in a run's working copy. Commits never run the repository's own hooks and are
@@ -128,6 +133,57 @@ public final class WorkingCopy {
         } catch (IOException e) {
             throw new GitFailed("Could not diff " + from + ".." + to + ": " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * A changed file with its text before and after, for the review guards. {@code before} is null
+     * for an added file, {@code after} for a deleted one. Binary files and files over the size limit
+     * have null text and {@code skipped} set.
+     */
+    public record FileContents(String path, String oldPath, String change, @Nullable String before, @Nullable String after,
+                               boolean symlink, boolean skipped) {
+    }
+
+    /** Every file changed between two commits, with its contents up to {@code maxFileBytes} each. */
+    public static List<FileContents> contents(Path repository, String from, String to, int maxFileBytes) {
+        try (Git git = Git.open(repository.toFile());
+             DiffFormatter formatter = new DiffFormatter(NullOutputStream.INSTANCE)) {
+            Repository repo = git.getRepository();
+            formatter.setRepository(repo);
+            formatter.setDetectRenames(true);
+            List<FileContents> files = new ArrayList<>();
+            try (ObjectReader reader = repo.newObjectReader()) {
+                for (DiffEntry entry : formatter.scan(tree(repo, from), tree(repo, to))) {
+                    DiffEntry.ChangeType type = entry.getChangeType();
+                    String path = type == DiffEntry.ChangeType.DELETE ? entry.getOldPath() : entry.getNewPath();
+                    String oldPath = type == DiffEntry.ChangeType.ADD ? path : entry.getOldPath();
+                    boolean symlink = entry.getNewMode() == FileMode.SYMLINK || entry.getOldMode() == FileMode.SYMLINK;
+                    Text before = type == DiffEntry.ChangeType.ADD ? Text.NONE : text(reader, entry.getOldId().toObjectId(), maxFileBytes);
+                    Text after = type == DiffEntry.ChangeType.DELETE ? Text.NONE : text(reader, entry.getNewId().toObjectId(), maxFileBytes);
+                    files.add(new FileContents(path, oldPath, type.name(), before.value(), after.value(), symlink,
+                            before.skipped() || after.skipped()));
+                }
+            }
+            return files;
+        } catch (IOException e) {
+            throw new GitFailed("Could not read the changes " + from + ".." + to + ": " + e.getMessage(), e);
+        }
+    }
+
+    private record Text(@Nullable String value, boolean skipped) {
+        static final Text NONE = new Text(null, false);
+    }
+
+    private static Text text(ObjectReader reader, ObjectId id, int maxBytes) throws IOException {
+        ObjectLoader loader = reader.open(id);
+        if (loader.getSize() > maxBytes) {
+            return new Text(null, true);
+        }
+        byte[] bytes = loader.getBytes();
+        if (RawText.isBinary(bytes)) {
+            return new Text(null, true);
+        }
+        return new Text(new String(bytes, StandardCharsets.UTF_8), false);
     }
 
     private static List<FileChange> changes(Repository repo, RevCommit parent, RevCommit commit) throws IOException {

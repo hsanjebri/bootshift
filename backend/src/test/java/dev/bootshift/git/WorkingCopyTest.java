@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -81,6 +82,25 @@ class WorkingCopyTest {
 
         assertThat(WorkingCopy.commitAll(repo, "recipe")).isPresent();
         assertThat(repo.resolve("hook-ran")).doesNotExist();
+    }
+
+    @Test
+    void readsChangedFilesBeforeAndAfter() throws Exception {
+        Files.writeString(repo.resolve("pom.xml"), "<project>\n  <version>4.1.2</version>\n</project>\n");
+        Files.delete(repo.resolve("old.txt"));
+        Files.write(repo.resolve("blob.bin"), new byte[] {0, 1, 2, 0});
+        String head = WorkingCopy.commitAll(repo, "recipe").orElseThrow().sha();
+
+        List<WorkingCopy.FileContents> files = WorkingCopy.contents(repo, base, head, 1024);
+
+        assertThat(files).extracting(WorkingCopy.FileContents::path).containsExactlyInAnyOrder("pom.xml", "old.txt", "blob.bin");
+        WorkingCopy.FileContents pom = files.stream().filter(f -> f.path().equals("pom.xml")).findFirst().orElseThrow();
+        assertThat(pom.before()).contains("3.5.16");
+        assertThat(pom.after()).contains("4.1.2");
+        WorkingCopy.FileContents old = files.stream().filter(f -> f.path().equals("old.txt")).findFirst().orElseThrow();
+        assertThat(old.change()).isEqualTo("DELETE");
+        assertThat(old.after()).isNull();
+        assertThat(files.stream().filter(f -> f.path().equals("blob.bin")).findFirst().orElseThrow().skipped()).isTrue();
     }
 
     @Test

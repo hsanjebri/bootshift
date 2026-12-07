@@ -32,22 +32,22 @@ import org.jspecify.annotations.Nullable;
  * @param plugins      {@code <project><build><plugins>}
  * @param modules      {@code <project><modules>}
  */
-record Pom(@Nullable Coordinates parent, String packaging, Map<String, String> properties, List<Coordinates> dependencies,
+public record Pom(@Nullable Coordinates parent, String packaging, Map<String, String> properties, List<Coordinates> dependencies,
            List<Coordinates> managed, List<Coordinates> plugins, List<String> modules) {
 
     static final long MAX_BYTES = 2L * 1024 * 1024;
     private static final Pattern REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
 
     /** {@code version}, {@code scope} and {@code type} are null when not written. */
-    record Coordinates(String groupId, String artifactId, @Nullable String version, @Nullable String scope,
+    public record Coordinates(String groupId, String artifactId, @Nullable String version, @Nullable String scope,
                        @Nullable String type) {
 
-        boolean is(String group, String artifact) {
+        public boolean is(String group, String artifact) {
             return group.equals(groupId) && artifact.equals(artifactId);
         }
     }
 
-    static final class Unreadable extends Exception {
+    public static final class Unreadable extends Exception {
         Unreadable(String message) {
             super(message);
         }
@@ -65,7 +65,7 @@ record Pom(@Nullable Coordinates parent, String packaging, Map<String, String> p
         }
     }
 
-    static Pom parse(InputStream in) throws Unreadable {
+    public static Pom parse(InputStream in) throws Unreadable {
         XMLInputFactory factory = XMLInputFactory.newFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
