@@ -80,6 +80,11 @@ public final class RunContext {
         store.recordVersions(runId, from, to, recipes);
     }
 
+    /** Records the pull request the run opened. Its draft flag follows the terminal state. */
+    public void recordPullRequest(String url) {
+        store.recordPullRequest(runId, url);
+    }
+
     public boolean isCancelRequested() {
         return store.isCancelRequested(runId);
     }

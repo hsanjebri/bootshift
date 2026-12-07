@@ -112,6 +112,13 @@ class RunStore {
                 .update();
     }
 
+    void recordPullRequest(UUID id, String url) {
+        jdbc.sql("UPDATE run SET pr_url = :url WHERE id = :id")
+                .param("id", id)
+                .param("url", url)
+                .update();
+    }
+
     void recordVersions(UUID id, @Nullable String from, @Nullable String to, @Nullable String recipes) {
         jdbc.sql("""
                 UPDATE run SET from_version = coalesce(:from, from_version), to_version = coalesce(:to, to_version),

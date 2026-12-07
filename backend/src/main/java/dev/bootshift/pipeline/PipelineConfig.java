@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 
 import dev.bootshift.build.MavenBuild;
 import dev.bootshift.git.GitClone;
+import dev.bootshift.git.GitPush;
 import dev.bootshift.recipe.RecipeEngine;
 import dev.bootshift.recipe.RecipeProperties;
 import dev.bootshift.sandbox.Sandbox;
@@ -30,5 +31,10 @@ class PipelineConfig {
     @Bean
     GitClone gitClone() {
         return new GitClone(Duration.ofMinutes(5));
+    }
+
+    @Bean
+    GitPush gitPush() {
+        return new GitPush(Duration.ofMinutes(5));
     }
 }

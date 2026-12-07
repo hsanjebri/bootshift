@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
+import org.springframework.web.service.annotation.PatchExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
 /**
@@ -47,6 +48,30 @@ public interface GitHubApi {
      */
     @PostExchange("/app-manifests/{code}/conversions")
     ManifestConversion convertManifest(@PathVariable String code);
+
+    /** Open pull requests from {@code head} ({@code owner:branch}); at most one exists per head and base. */
+    @GetExchange("/repos/{owner}/{repo}/pulls")
+    List<PullRequest> pullRequests(@RequestHeader("Authorization") String bearerToken, @PathVariable String owner,
+                                   @PathVariable String repo, @RequestParam String head, @RequestParam String state);
+
+    @PostExchange("/repos/{owner}/{repo}/pulls")
+    PullRequest createPullRequest(@RequestHeader("Authorization") String bearerToken, @PathVariable String owner,
+                                  @PathVariable String repo, @RequestBody NewPullRequest pullRequest);
+
+    @PatchExchange("/repos/{owner}/{repo}/pulls/{number}")
+    PullRequest updatePullRequest(@RequestHeader("Authorization") String bearerToken, @PathVariable String owner,
+                                  @PathVariable String repo, @PathVariable int number, @RequestBody PullRequestUpdate update);
+
+    /** Body of a new pull request; head is a branch in the same repository. */
+    record NewPullRequest(String title, String head, String base, String body, boolean draft) {
+    }
+
+    record PullRequestUpdate(String title, String body) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PullRequest(int number, @JsonProperty("html_url") String htmlUrl, boolean draft, String state) {
+    }
 
     /** Body of a scoped token request, for example one repository with {@code contents: read}. */
     record TokenScope(List<String> repositories, Map<String, String> permissions) {

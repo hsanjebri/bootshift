@@ -7,7 +7,9 @@ import java.util.Optional;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +26,7 @@ import dev.bootshift.build.FailureType;
 import dev.bootshift.build.JavaVersions;
 import dev.bootshift.build.MavenBuild;
 import dev.bootshift.git.GitClone;
+import dev.bootshift.git.GitPush;
 import dev.bootshift.git.WorkingCopy;
 import dev.bootshift.guard.GuardFinding;
 import dev.bootshift.guard.GuardStore;
@@ -32,7 +35,10 @@ import dev.bootshift.github.GitHubApp;
 import dev.bootshift.recipe.RecipeEngine;
 import dev.bootshift.recipe.RecipeProperties;
 import dev.bootshift.recipe.RecipeStore;
+import dev.bootshift.report.PullRequestBody;
+import dev.bootshift.repo.AllowlistPolicy;
 import dev.bootshift.repo.RepositoryName;
+import dev.bootshift.repo.RepositoryService;
 import dev.bootshift.run.MigrationPipeline;
 import dev.bootshift.run.RunContext;
 import dev.bootshift.run.RunEvent;
@@ -45,8 +51,9 @@ import dev.bootshift.sandbox.Sandbox.Outcome;
 import dev.bootshift.workspace.Workspaces;
 
 /**
- * Clone, baseline, scan, recipes and verify for real (Phases 2 and 3). Repair, review guards and
- * the pull request are still simulated and say so in every log line, until Phases 4 and 5.
+ * The migration pipeline for real: clone, baseline, scan, recipes, verify, review guards, then push
+ * the Bootshift branch and open a pull request (README section 6). Repair is still simulated and
+ * says so in every log line, until Phase 4. Bootshift never merges the pull request.
  */
 @Component
 @ConditionalOnProperty(name = "bootshift.pipeline.mode", havingValue = "real", matchIfMissing = true)
@@ -68,11 +75,16 @@ class RealMigrationPipeline implements MigrationPipeline {
     private final RecipeProperties recipeProperties;
     private final ScanStore scans;
     private final GuardStore guards;
+    private final GitPush push;
+    private final RepositoryService repositories;
+    private final AllowlistPolicy allowlist;
+    private final Clock clock;
     private final Duration simulatedStepDelay;
 
     RealMigrationPipeline(GitClone git, GitHubApp github, MavenBuild maven, BuildResultStore builds, Sandbox sandbox,
                           Workspaces workspaces, RecipeEngine recipes, RecipeStore recipeSteps, RecipeProperties recipeProperties,
-                          ScanStore scans, GuardStore guards, dev.bootshift.run.RunProperties runProperties) {
+                          ScanStore scans, GuardStore guards, GitPush push, RepositoryService repositories,
+                          AllowlistPolicy allowlist, dev.bootshift.run.RunProperties runProperties) {
         this.git = git;
         this.github = github;
         this.maven = maven;
@@ -84,12 +96,17 @@ class RealMigrationPipeline implements MigrationPipeline {
         this.recipeProperties = recipeProperties;
         this.scans = scans;
         this.guards = guards;
+        this.push = push;
+        this.repositories = repositories;
+        this.allowlist = allowlist;
+        this.clock = Clock.systemUTC();
         this.simulatedStepDelay = runProperties.pipeline().fakeStepDelay();
     }
 
     @Override
     public void execute(RunContext run) throws InterruptedException {
         UUID id = run.runId();
+        Instant started = clock.instant();
         try {
             Path repository = workspaces.repository(id);
             GitClone.Cloned cloned = clone(run, repository);
@@ -109,7 +126,7 @@ class RealMigrationPipeline implements MigrationPipeline {
             run.advance(RunState.VERIFY);
             BaselineComparison comparison = verify(run, repository, baseline);
             List<GuardFinding> findings = guard(run, repository, cloned.sourceSha());
-            simulateRest(run, comparison, ReviewGuards.worst(findings));
+            finish(run, repository, cloned, comparison, findings, started);
         } finally {
             workspaces.delete(id);
             sandbox.release(id);
@@ -349,25 +366,73 @@ class RealMigrationPipeline implements MigrationPipeline {
         return payload;
     }
 
-    /** Repair (Phase 4), review guards and the pull request (Phase 5) are not built yet. */
-    private void simulateRest(RunContext run, BaselineComparison comparison, GuardFinding.@Nullable Severity worst)
-            throws InterruptedException {
-        boolean guardTripped = worst == GuardFinding.Severity.BLOCK || worst == GuardFinding.Severity.DRAFT;
-        if (comparison.passes() && guardTripped) {
+    /**
+     * Review, then push the branch and open the pull request (README section 6, stages 7 and 8).
+     * A draft when the build is not green or a guard asks for one; nothing is pushed when a guard
+     * refuses the diff, GitHub is not connected, or the repository left the allowlist.
+     */
+    private void finish(RunContext run, Path repository, GitClone.Cloned cloned, BaselineComparison comparison,
+                        List<GuardFinding> findings, Instant started) throws InterruptedException {
+        if (comparison.passes()) {
             run.advance(RunState.REVIEW);
-            run.stop(RunState.DRAFT, worst == GuardFinding.Severity.BLOCK
-                    ? "A review guard refused part of the diff; it will not be pushed"
-                    : "A review guard requires a draft pull request; none is opened until Phase 5");
-        } else if (comparison.passes()) {
-            run.advance(RunState.REVIEW);
-            step(run, "Review guards arrive with Phase 5; no branch is pushed and no pull request is opened yet");
-            run.advance(RunState.PR_OPENED);
         } else {
             run.advance(RunState.REPAIR);
             step(run, "The repair agent arrives with Phase 4; the recipe result stays as it is");
-            step(run, "A draft pull request would list what is left; none is opened until Phase 5");
-            run.stop(RunState.DRAFT, "Verify found problems the recipes did not fix; the repair agent arrives with Phase 4");
         }
+        if (ReviewGuards.worst(findings) == GuardFinding.Severity.BLOCK) {
+            run.stop(RunState.DRAFT, "A review guard refused part of the diff; nothing was pushed");
+            return;
+        }
+        RepositoryName name = RepositoryName.parse(run.repository());
+        if (!github.configured()) {
+            run.stop(RunState.DRAFT, "GitHub is not connected; the upgrade was not pushed");
+            return;
+        }
+        // README section 13: check the allowlist again right before writing to the repository.
+        if (allowlist.enforced() && !repositories.isAllowed(name)) {
+            run.stop(RunState.DRAFT, name + " is no longer on the allowlist; nothing was pushed");
+            return;
+        }
+        if (WorkingCopy.head(repository).equals(cloned.sourceSha())) {
+            run.stop(RunState.DRAFT, "The recipes changed nothing; there is nothing to push");
+            return;
+        }
+        PullRequestBody.Rendered pr = PullRequestBody.render(new PullRequestBody.Input(
+                scans.find(run.runId()).map(ScanReport::bootVersion).orElse(null), TARGET_VERSION,
+                scans.find(run.runId()).orElse(null), recipeSteps.list(run.runId()), comparison, findings,
+                Duration.between(started, clock.instant()), bootshiftVersion(), recipeProperties.describe()));
+        run.checkCancelled();
+
+        run.log("Requesting a token that can push to " + name + " and open pull requests (expires within an hour)");
+        String token = github.writeToken(name.owner(), name.name());
+        URI remote = URI.create("https://github.com/" + name.owner() + "/" + name.name() + ".git");
+        String sha = push.push(repository, remote, token);
+        run.log("Pushed " + GitClone.WORK_BRANCH + " at " + sha.substring(0, 7) + " (never force-pushed)");
+        GitHubApp.OpenedPullRequest opened = github.openPullRequest(token, new GitHubApp.PullRequestRequest(
+                name.owner(), name.name(), GitClone.WORK_BRANCH, cloned.baseBranch(), pr.title(), pr.body(), pr.draft()));
+        run.recordPullRequest(opened.url());
+        run.event(RunEvent.PULL_REQUEST_OPENED, pullRequestSummary(opened, pr));
+        run.log((opened.updated() ? "Updated the open pull request " : pr.draft() ? "Opened a draft pull request " : "Opened pull request ")
+                + opened.url() + ". Bootshift never merges it");
+        if (pr.draft()) {
+            run.stop(RunState.DRAFT, String.join(" ", pr.draftReasons()));
+        } else {
+            run.advance(RunState.PR_OPENED);
+        }
+    }
+
+    static Map<String, Object> pullRequestSummary(GitHubApp.OpenedPullRequest opened, PullRequestBody.Rendered pr) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("url", opened.url());
+        payload.put("number", opened.number());
+        payload.put("draft", pr.draft());
+        payload.put("updated", opened.updated());
+        return payload;
+    }
+
+    private static String bootshiftVersion() {
+        String version = RealMigrationPipeline.class.getPackage().getImplementationVersion();
+        return version == null ? "dev" : version;
     }
 
     private void step(RunContext run, String message) throws InterruptedException {

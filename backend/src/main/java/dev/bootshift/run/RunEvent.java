@@ -23,6 +23,8 @@ public record RunEvent(long id, UUID runId, String type, JsonNode payload, Insta
     public static final String COMPARISON_FINISHED = "COMPARISON_FINISHED";
     /** The review guards checked the final diff; the payload counts findings by severity. */
     public static final String GUARDS_FINISHED = "GUARDS_FINISHED";
+    /** The branch was pushed and a pull request opened or updated; the payload has its URL and number. */
+    public static final String PULL_REQUEST_OPENED = "PULL_REQUEST_OPENED";
 
     /** True for the event that moves a run into a terminal state; nothing follows it. */
     public boolean isFinal() {

@@ -109,6 +109,19 @@ public final class WorkingCopy {
         }
     }
 
+    /** The commit {@code HEAD} points to. */
+    public static String head(Path repository) {
+        try (Git git = Git.open(repository.toFile())) {
+            var head = git.getRepository().resolve("HEAD");
+            if (head == null) {
+                throw new GitFailed("No commit at HEAD in " + repository);
+            }
+            return head.name();
+        } catch (IOException e) {
+            throw new GitFailed("Could not read HEAD in " + repository + ": " + e.getMessage(), e);
+        }
+    }
+
     /**
      * The unified diff between two commits, cut at {@code maxBytes}.
      *
@@ -220,6 +233,10 @@ public final class WorkingCopy {
     }
 
     public static final class GitFailed extends RuntimeException {
+        public GitFailed(String message) {
+            super(message);
+        }
+
         public GitFailed(String message, Throwable cause) {
             super(message, cause);
         }

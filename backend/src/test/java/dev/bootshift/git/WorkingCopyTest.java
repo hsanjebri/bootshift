@@ -60,6 +60,16 @@ class WorkingCopyTest {
     }
 
     @Test
+    void headFollowsNewCommits() throws Exception {
+        String before = WorkingCopy.head(repo);
+        Files.writeString(repo.resolve("pom.xml"), "<project><!-- changed --></project>\n");
+
+        String after = WorkingCopy.commitAll(repo, "change").orElseThrow().sha();
+
+        assertThat(WorkingCopy.head(repo)).isEqualTo(after).isNotEqualTo(before);
+    }
+
+    @Test
     void neverCommitsBuildOutputOrBootshiftFiles() throws Exception {
         Files.createDirectories(repo.resolve("target/rewrite"));
         Files.writeString(repo.resolve("target/rewrite/data.csv"), "x");
