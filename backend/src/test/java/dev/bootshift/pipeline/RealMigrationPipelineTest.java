@@ -65,6 +65,18 @@ class RealMigrationPipelineTest {
                 .containsEntry("block", 1L).containsEntry("info", 1L).containsEntry("draft", 0L);
     }
 
+    @Test
+    void summarizesTheOpenedPullRequestForTheEventLog() {
+        var opened = new dev.bootshift.github.GitHubApp.OpenedPullRequest("https://github.com/o/r/pull/12", 12, true, false);
+        var rendered = new dev.bootshift.report.PullRequestBody.Rendered("Upgrade", "Body", true, List.of("Not built."));
+
+        assertThat(RealMigrationPipeline.pullRequestSummary(opened, rendered))
+                .containsEntry("url", "https://github.com/o/r/pull/12")
+                .containsEntry("number", 12)
+                .containsEntry("draft", true)
+                .containsEntry("updated", false);
+    }
+
     private static BuildReport report(Outcome outcome, Failure... failures) {
         int failing = (int) List.of(failures).stream().filter(f -> f.type() == FailureType.TEST).count();
         return new BuildReport(BuildKind.BASELINE, 17, outcome, 0, Duration.ofSeconds(95), 10, failing, 0, List.of(failures),

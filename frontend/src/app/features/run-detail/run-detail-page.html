@@ -27,6 +27,11 @@
       @if (state(); as s) {
         <bs-status-badge [state]="s" />
       }
+      @if (run.value()?.prUrl; as url) {
+        <a class="btn sm" [href]="url" target="_blank" rel="noopener noreferrer">
+          {{ run.value()?.draft ? 'Open draft pull request' : 'Open pull request' }}
+        </a>
+      }
       @if (canCancel()) {
         <button type="button" class="btn danger sm" (click)="cancel()" [disabled]="cancelling()" [attr.aria-busy]="cancelling()">
           <bs-icon name="stop" [size]="13" /> Cancel run

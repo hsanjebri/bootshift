@@ -196,7 +196,7 @@ function toLogLines(events: readonly RunEvent[]): LogLine[] {
 
 const REPORT_EVENTS = ['SCAN_FINISHED', 'RECIPE_STEP_FINISHED', 'COMPARISON_FINISHED', 'GUARDS_FINISHED'];
 
-/** One line for the activity log, from a scan, recipe step or comparison event. */
+/** One line for the activity log, from a scan, recipe step, comparison, guard or pull request event. */
 export function describeReportEvent(type: string, payload: Record<string, unknown>): string | null {
   switch (type) {
     case 'SCAN_FINISHED':
@@ -219,6 +219,8 @@ export function describeReportEvent(type: string, payload: Record<string, unknow
         ? 'Guards: nothing to report'
         : `Guards: ${payload['block']} refused, ${payload['draft']} draft only, ${payload['review']} to review, ${payload['info']} listed`;
     }
+    case 'PULL_REQUEST_OPENED':
+      return `${payload['updated'] ? 'Updated' : 'Opened'} ${payload['draft'] ? 'draft ' : ''}pull request #${payload['number']}`;
     default:
       return null;
   }

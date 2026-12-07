@@ -14,6 +14,7 @@ export const EVENT_TYPES = [
   'RECIPE_STEP_FINISHED',
   'COMPARISON_FINISHED',
   'GUARDS_FINISHED',
+  'PULL_REQUEST_OPENED',
 ] as const;
 /** EventSource.CLOSED, inlined so the module also loads where EventSource is not defined (tests). */
 const EVENT_SOURCE_CLOSED = 2;

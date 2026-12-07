@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { RunReport } from '../../core/report.model';
 import { RunEvents } from '../../core/run-events';
+import { Run } from '../../core/run.model';
 import { aRun } from '../../testing/fixtures';
 import { RunDetailPage, describeReportEvent } from './run-detail-page';
 
@@ -58,12 +59,12 @@ describe('RunDetailPage (report)', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  async function render(report: RunReport) {
+  async function render(report: RunReport, run: Partial<Run> = {}) {
     fixture = TestBed.createComponent(RunDetailPage);
     fixture.componentRef.setInput('id', 'r1');
     fixture.autoDetectChanges();
     TestBed.tick();
-    http.expectOne(RUN).flush(aRun({ id: 'r1', status: 'DRAFT' }));
+    http.expectOne(RUN).flush(aRun({ id: 'r1', status: 'DRAFT', ...run }));
     http.expectOne(`${RUN}/builds`).flush([]);
     http.expectOne(`${RUN}/report`).flush(report);
     await fixture.whenStable();
@@ -86,6 +87,21 @@ describe('RunDetailPage (report)', () => {
     expect(guards?.querySelectorAll('li')).toHaveLength(2);
     expect(guards?.querySelector('[data-severity="DRAFT"]')?.textContent).toContain('Draft only');
     expect(guards?.textContent).toContain('Adds @Disabled or @Ignore');
+  });
+
+  it('links to the pull request the run opened', async () => {
+    const url = 'https://github.com/o/r/pull/12';
+    const el = await render(REPORT, { prUrl: url, draft: true });
+
+    const link = el.querySelector<HTMLAnchorElement>(`a[href="${url}"]`);
+    expect(link?.textContent).toContain('Open draft pull request');
+    expect(link?.rel).toContain('noopener');
+  });
+
+  it('shows no pull request link before one is opened', async () => {
+    const el = await render(REPORT);
+
+    expect(el.querySelector('a[href^="https://github.com"]')).toBeNull();
   });
 
   it('says when the guards found nothing', async () => {
@@ -124,6 +140,8 @@ describe('RunDetailPage (report)', () => {
     expect(describeReportEvent('GUARDS_FINISHED', { block: 0, draft: 1, review: 0, info: 2 }))
       .toBe('Guards: 0 refused, 1 draft only, 0 to review, 2 listed');
     expect(describeReportEvent('GUARDS_FINISHED', { block: 0, draft: 0, review: 0, info: 0 })).toBe('Guards: nothing to report');
+    expect(describeReportEvent('PULL_REQUEST_OPENED', { number: 12, draft: true, updated: false })).toBe('Opened draft pull request #12');
+    expect(describeReportEvent('PULL_REQUEST_OPENED', { number: 9, draft: false, updated: true })).toBe('Updated pull request #9');
     expect(describeReportEvent('LOG', {})).toBeNull();
   });
 });
