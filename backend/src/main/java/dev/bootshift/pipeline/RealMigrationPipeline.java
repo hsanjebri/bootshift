@@ -299,7 +299,7 @@ class RealMigrationPipeline implements MigrationPipeline {
     static Map<String, Object> guardSummary(List<GuardFinding> findings) {
         Map<String, Object> payload = new LinkedHashMap<>();
         for (GuardFinding.Severity severity : GuardFinding.Severity.values()) {
-            payload.put(severity.name().toLowerCase(), findings.stream().filter(f -> f.severity() == severity).count());
+            payload.put(severity.name().toLowerCase(java.util.Locale.ROOT), findings.stream().filter(f -> f.severity() == severity).count());
         }
         return payload;
     }
