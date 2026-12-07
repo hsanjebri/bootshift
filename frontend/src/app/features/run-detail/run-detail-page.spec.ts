@@ -31,6 +31,10 @@ const REPORT: RunReport = {
       isNew: true }],
     fixed: [], stillFailing: [],
   },
+  guardFindings: [
+    { rule: 'test-disabled', severity: 'DRAFT', path: 'src/test/java/a/GreetingTest.java', detail: 'Adds @Disabled or @Ignore' },
+    { rule: 'dependency-added', severity: 'INFO', path: 'pom.xml', detail: 'Adds a:b' },
+  ],
   diffAvailable: true,
 };
 
@@ -78,6 +82,16 @@ describe('RunDetailPage (report)', () => {
     expect(comparison).toContain('New failures');
     expect(comparison).toContain('GreetingTest › posts');
     expect(el.querySelector('[aria-labelledby="review-title"]')?.textContent).toContain('Jackson 3 rejects null for primitives');
+    const guards = el.querySelector('[aria-labelledby="guards-title"]');
+    expect(guards?.querySelectorAll('li')).toHaveLength(2);
+    expect(guards?.querySelector('[data-severity="DRAFT"]')?.textContent).toContain('Draft only');
+    expect(guards?.textContent).toContain('Adds @Disabled or @Ignore');
+  });
+
+  it('says when the guards found nothing', async () => {
+    const el = await render({ ...REPORT, guardFindings: [] });
+
+    expect(el.querySelector('[aria-labelledby="guards-title"]')?.textContent).toContain('Nothing to report');
   });
 
   it('loads the diff only when asked', async () => {
@@ -95,7 +109,7 @@ describe('RunDetailPage (report)', () => {
 
   it('shows why a project is not eligible', async () => {
     const el = await render({ ...REPORT, scan: { ...REPORT.scan!, eligible: false, reason: 'Gradle builds are not supported' },
-      recipeSteps: [], comparison: null, diffAvailable: false });
+      recipeSteps: [], comparison: null, guardFindings: [], diffAvailable: false });
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Gradle builds are not supported');
     expect(el.querySelector('[aria-labelledby="recipes-title"]')).toBeNull();
@@ -107,6 +121,9 @@ describe('RunDetailPage (report)', () => {
     })).toBe('UpgradeSpringBoot_4_1: 2 file(s) changed (+4 -1)');
     expect(describeReportEvent('COMPARISON_FINISHED', { verdict: 'PASSES', newFailures: 0, fixed: 1, stillFailing: 0 }))
       .toBe('Compared with the baseline: No new failures (0 new, 1 fixed, 0 still failing)');
+    expect(describeReportEvent('GUARDS_FINISHED', { block: 0, draft: 1, review: 0, info: 2 }))
+      .toBe('Guards: 0 refused, 1 draft only, 0 to review, 2 listed');
+    expect(describeReportEvent('GUARDS_FINISHED', { block: 0, draft: 0, review: 0, info: 0 })).toBe('Guards: nothing to report');
     expect(describeReportEvent('LOG', {})).toBeNull();
   });
 });

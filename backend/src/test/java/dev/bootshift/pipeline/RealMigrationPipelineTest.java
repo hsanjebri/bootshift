@@ -50,6 +50,21 @@ class RealMigrationPipelineTest {
                 .containsEntry("reviewByHand", 2);
     }
 
+    @Test
+    void describesGuardFindings() {
+        var block = new dev.bootshift.guard.GuardFinding("protected-path", dev.bootshift.guard.GuardFinding.Severity.BLOCK, "mvnw",
+                "Changes a protected file");
+        var info = new dev.bootshift.guard.GuardFinding("dependency-added", dev.bootshift.guard.GuardFinding.Severity.INFO, "pom.xml",
+                "Adds a:b");
+
+        assertThat(RealMigrationPipeline.describeGuards(List.of()))
+                .isEqualTo("Guards: nothing to report in the final diff");
+        assertThat(RealMigrationPipeline.describeGuards(List.of(block, info)))
+                .isEqualTo("Guards: 1 refused, 0 draft-only, 0 to review, 1 listed. First refusal: Changes a protected file (mvnw)");
+        assertThat(RealMigrationPipeline.guardSummary(List.of(block, info)))
+                .containsEntry("block", 1L).containsEntry("info", 1L).containsEntry("draft", 0L);
+    }
+
     private static BuildReport report(Outcome outcome, Failure... failures) {
         int failing = (int) List.of(failures).stream().filter(f -> f.type() == FailureType.TEST).count();
         return new BuildReport(BuildKind.BASELINE, 17, outcome, 0, Duration.ofSeconds(95), 10, failing, 0, List.of(failures),

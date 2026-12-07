@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { EventSourceFactory, RunEvents } from './run-events';
+import { EVENT_TYPES, EventSourceFactory, RunEvents } from './run-events';
 
 /** Just enough of EventSource to drive the service from a test. */
 class FakeEventSource {
@@ -71,5 +71,15 @@ describe('RunEvents', () => {
     expect(stream.finished()).toBe(true);
     expect(stream.connection()).toBe('closed');
     expect(FakeEventSource.last.closed).toBe(true);
+  });
+
+  it('listens to every event the server sends, including build and report events', () => {
+    const stream = service.connect('run-1');
+
+    expect([...FakeEventSource.last.listeners.keys()]).toEqual([...EVENT_TYPES]);
+    FakeEventSource.last.emit('BUILD_FINISHED', 1, { kind: 'BASELINE' });
+    FakeEventSource.last.emit('GUARDS_FINISHED', 2, { block: 0 });
+    expect(stream.events().map((e) => e.type)).toEqual(['BUILD_FINISHED', 'GUARDS_FINISHED']);
+    stream.close();
   });
 });

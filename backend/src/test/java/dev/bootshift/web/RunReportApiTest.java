@@ -29,6 +29,8 @@ import dev.bootshift.build.Failure;
 import dev.bootshift.build.FailureType;
 import dev.bootshift.build.Fingerprints;
 import dev.bootshift.git.WorkingCopy;
+import dev.bootshift.guard.GuardFinding;
+import dev.bootshift.guard.GuardStore;
 import dev.bootshift.recipe.RecipeEngine;
 import dev.bootshift.recipe.RecipeStore;
 import dev.bootshift.run.Run;
@@ -60,6 +62,9 @@ class RunReportApiTest {
     @Autowired
     private Workspaces workspaces;
 
+    @Autowired
+    private GuardStore guards;
+
     @Test
     void reportsScanRecipeStepsAndComparison() throws Exception {
         Run run = newRun();
@@ -72,6 +77,9 @@ class RunReportApiTest {
                 Fingerprints.of(FailureType.TEST, ".", "a.BTest", "works", "boom"));
         UUID after = builds.save(run.id(), 0, build(BuildKind.RECIPE, added));
         builds.markNew(after, baseline);
+        guards.replace(run.id(), List.of(
+                new GuardFinding("dependency-added", GuardFinding.Severity.INFO, "pom.xml", "Adds a:b"),
+                new GuardFinding("test-disabled", GuardFinding.Severity.DRAFT, "src/test/java/ATest.java", "Adds @Disabled or @Ignore")));
         Path diff = workspaces.file(run.id(), Workspaces.RECIPE_DIFF);
         Files.createDirectories(diff.getParent());
         Files.writeString(diff, "diff --git a/pom.xml b/pom.xml\n");
@@ -86,6 +94,9 @@ class RunReportApiTest {
         assertThat(report.get("comparison").get("verdict").asString()).isEqualTo("NEW_FAILURES");
         assertThat(report.get("comparison").get("newFailures").get(0).get("isNew").asBoolean()).isTrue();
         assertThat(report.get("diffAvailable").asBoolean()).isTrue();
+        assertThat(report.get("guardFindings")).hasSize(2);
+        assertThat(report.get("guardFindings").get(0).get("severity").asString()).as("most severe first").isEqualTo("DRAFT");
+        assertThat(report.get("guardFindings").get(0).get("rule").asString()).isEqualTo("test-disabled");
 
         String body = client.get().uri("/api/v1/runs/{id}/diff", run.id()).exchange()
                 .expectStatus().isOk().expectBody(String.class).returnResult().getResponseBody();
@@ -102,6 +113,7 @@ class RunReportApiTest {
         assertThat(report).isNotNull();
         assertThat(report.get("scan").isNull()).isTrue();
         assertThat(report.get("recipeSteps")).isEmpty();
+        assertThat(report.get("guardFindings")).isEmpty();
         assertThat(report.get("diffAvailable").asBoolean()).isFalse();
         client.get().uri("/api/v1/runs/{id}/diff", run.id()).exchange().expectStatus().isNotFound();
     }

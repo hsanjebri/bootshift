@@ -236,6 +236,28 @@
       </section>
     }
 
+    @if (r.comparison) {
+      <section class="card build" aria-labelledby="guards-title">
+        <div class="card-head">
+          <h2 id="guards-title">Guards</h2>
+          <span class="muted note">Checked in code, not by the model</span>
+        </div>
+        @if (r.guardFindings.length === 0) {
+          <p class="muted note">Nothing to report: no protected files, disabled tests, new repositories or secrets.</p>
+        } @else {
+          <ul class="failures guards">
+            @for (g of r.guardFindings; track $index) {
+              <li>
+                <span class="severity" [attr.data-severity]="g.severity">{{ severityLabels[g.severity] }}</span>
+                <span class="floc mono" [title]="g.path">{{ g.path }}</span>
+                <span class="fmsg">{{ g.detail }}</span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+
     @if (r.scan?.reviewByHand?.length) {
       <section class="card build" aria-labelledby="review-title">
         <div class="card-head">

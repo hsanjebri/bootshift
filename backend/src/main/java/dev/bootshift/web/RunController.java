@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import dev.bootshift.build.BuildResultStore;
+import dev.bootshift.guard.GuardStore;
 import dev.bootshift.recipe.RecipeStore;
 import dev.bootshift.repo.RepositoryName;
 import dev.bootshift.run.Run;
@@ -45,8 +46,11 @@ class RunController {
     private final ScanStore scans;
     private final RecipeStore recipes;
     private final Workspaces workspaces;
+    private final GuardStore guards;
 
-    RunController(RunService runs, BuildResultStore builds, ScanStore scans, RecipeStore recipes, Workspaces workspaces) {
+    RunController(RunService runs, BuildResultStore builds, ScanStore scans, RecipeStore recipes, Workspaces workspaces,
+                  GuardStore guards) {
+        this.guards = guards;
         this.runs = runs;
         this.builds = builds;
         this.scans = scans;
@@ -89,7 +93,7 @@ class RunController {
     @GetMapping(path = "/{id}/report", version = ApiVersionConfig.V1)
     RunReport report(@PathVariable UUID id) {
         runs.get(id);
-        return RunReport.of(scans.find(id).orElse(null), recipes.list(id), builds.list(id),
+        return RunReport.of(scans.find(id).orElse(null), recipes.list(id), builds.list(id), guards.list(id),
                 Files.isRegularFile(workspaces.file(id, Workspaces.RECIPE_DIFF)));
     }
 
