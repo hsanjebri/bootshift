@@ -30,14 +30,14 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule sandboxAndBuildDoNotKnowGitHub =
             noClasses().that().resideInAnyPackage("dev.bootshift.sandbox..", "dev.bootshift.build..", "dev.bootshift.recipe..",
-                            "dev.bootshift.scan..", "dev.bootshift.guard..")
+                            "dev.bootshift.scan..", "dev.bootshift.guard..", "dev.bootshift.report..")
                     .should().dependOnClassesThat().resideInAPackage("dev.bootshift.github..");
 
     /** Building blocks stay independent of the run lifecycle; only the pipeline wires them together. */
     @ArchTest
     static final ArchRule buildingBlocksDoNotKnowAboutRuns =
             noClasses().that().resideInAnyPackage("dev.bootshift.sandbox..", "dev.bootshift.build..", "dev.bootshift.git..",
-                            "dev.bootshift.workspace..", "dev.bootshift.recipe..", "dev.bootshift.scan..", "dev.bootshift.guard..")
+                            "dev.bootshift.workspace..", "dev.bootshift.recipe..", "dev.bootshift.scan..", "dev.bootshift.guard..", "dev.bootshift.report..")
                     .should().dependOnClassesThat().resideInAnyPackage("dev.bootshift.run..", "dev.bootshift.pipeline..");
 
     @ArchTest
