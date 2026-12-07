@@ -85,6 +85,24 @@ public class BuildResultStore {
         return id;
     }
 
+    /** Marks each failure of {@code buildId} that the baseline build did not have (README section 9: is_new). */
+    @Transactional
+    public void markNew(UUID buildId, UUID baselineId) {
+        jdbc.sql("""
+                UPDATE failure SET is_new = NOT EXISTS (
+                    SELECT 1 FROM failure b WHERE b.build_result_id = :baseline AND b.fingerprint = failure.fingerprint)
+                WHERE build_result_id = :build
+                """)
+                .param("build", buildId)
+                .param("baseline", baselineId)
+                .update();
+    }
+
+    /** One build with its failures. */
+    public java.util.Optional<StoredBuild> find(UUID runId, UUID buildId) {
+        return list(runId).stream().filter(b -> b.id().equals(buildId)).findFirst();
+    }
+
     /** Every build of a run, oldest first, with its failures. */
     public List<StoredBuild> list(UUID runId) {
         Map<UUID, List<StoredFailure>> failures = new LinkedHashMap<>();
