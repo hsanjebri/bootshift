@@ -56,6 +56,7 @@ public class GitClone {
                 .setURI(remote.toString())
                 .setDirectory(target.toFile())
                 .setDepth(1)
+                .setNoCheckout(true)
                 .setCloneSubmodules(false)
                 .setTimeout((int) timeout.toSeconds());
         if (branch != null) {
@@ -70,6 +71,12 @@ public class GitClone {
             if (head == null) {
                 throw new CloneFailed("The repository is empty");
             }
+            // Check out only after turning off line-ending conversion, which a user-level
+            // core.autocrlf=true would apply; recipe diffs must not rewrite every line (docs/phase-0.md).
+            var config = git.getRepository().getConfig();
+            config.setBoolean("core", null, "autocrlf", false);
+            config.save();
+            git.reset().setMode(org.eclipse.jgit.api.ResetCommand.ResetType.HARD).setRef(head.name()).call();
             git.checkout().setCreateBranch(true).setName(WORK_BRANCH).call();
             Cloned cloned = new Cloned(base, head.name());
             if (token != null) {
