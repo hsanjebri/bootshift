@@ -17,7 +17,7 @@ import { RouterLink } from '@angular/router';
 
 import { BUILD_LABELS, Build, FAILURE_LABELS, describeBuildEvent, locate, sortFailures } from '../../core/build.model';
 import { injectNow } from '../../core/clock';
-import { RunReport, VERDICT_LABELS, parseDiff, recipeName } from '../../core/report.model';
+import { RunReport, SEVERITY_LABELS, VERDICT_LABELS, parseDiff, recipeName } from '../../core/report.model';
 import { RunEventStream, RunEvents } from '../../core/run-events';
 import { API, RunsApi } from '../../core/runs-api';
 import { Run, RunEvent, RunState, STAGES, STAGE_LABELS, Stage, isTerminal, toneOf } from '../../core/run.model';
@@ -74,6 +74,7 @@ export class RunDetailPage {
   );
   protected readonly diffLines = computed(() => parseDiff(this.diff.value() ?? ''));
   protected readonly verdictLabels = VERDICT_LABELS;
+  protected readonly severityLabels = SEVERITY_LABELS;
   protected readonly recipeName = recipeName;
   /** Reloads the report whenever the scan, a recipe step or a comparison finishes. */
   private readonly reportEvents = computed(
@@ -193,7 +194,7 @@ function toLogLines(events: readonly RunEvent[]): LogLine[] {
   return lines;
 }
 
-const REPORT_EVENTS = ['SCAN_FINISHED', 'RECIPE_STEP_FINISHED', 'COMPARISON_FINISHED'];
+const REPORT_EVENTS = ['SCAN_FINISHED', 'RECIPE_STEP_FINISHED', 'COMPARISON_FINISHED', 'GUARDS_FINISHED'];
 
 /** One line for the activity log, from a scan, recipe step or comparison event. */
 export function describeReportEvent(type: string, payload: Record<string, unknown>): string | null {
@@ -212,6 +213,12 @@ export function describeReportEvent(type: string, payload: Record<string, unknow
     case 'COMPARISON_FINISHED':
       return `Compared with the baseline: ${VERDICT_LABELS[payload['verdict'] as keyof typeof VERDICT_LABELS] ?? payload['verdict']}`
         + ` (${payload['newFailures']} new, ${payload['fixed']} fixed, ${payload['stillFailing']} still failing)`;
+    case 'GUARDS_FINISHED': {
+      const total = ['block', 'draft', 'review', 'info'].reduce((n, k) => n + Number(payload[k] ?? 0), 0);
+      return total === 0
+        ? 'Guards: nothing to report'
+        : `Guards: ${payload['block']} refused, ${payload['draft']} draft only, ${payload['review']} to review, ${payload['info']} listed`;
+    }
     default:
       return null;
   }

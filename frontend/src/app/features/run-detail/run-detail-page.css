@@ -691,6 +691,29 @@ dd {
   background: var(--danger-soft);
 }
 
+.severity {
+  justify-self: start;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.severity[data-severity='BLOCK'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+
+.severity[data-severity='DRAFT'],
+.severity[data-severity='REVIEW'] {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: transparent;
+}
+
 .risks li {
   padding: 0.55rem 0;
   border-top: 1px solid var(--border);

@@ -5,8 +5,26 @@ export interface RunReport {
   scan: Scan | null;
   recipeSteps: RecipeStep[];
   comparison: Comparison | null;
+  guardFindings: GuardFinding[];
   diffAvailable: boolean;
 }
+
+export type GuardSeverity = 'BLOCK' | 'DRAFT' | 'REVIEW' | 'INFO';
+
+/** Mirrors dev.bootshift.guard.GuardFinding. */
+export interface GuardFinding {
+  rule: string;
+  severity: GuardSeverity;
+  path: string;
+  detail: string;
+}
+
+export const SEVERITY_LABELS: Record<GuardSeverity, string> = {
+  BLOCK: 'Refused',
+  DRAFT: 'Draft only',
+  REVIEW: 'Review',
+  INFO: 'Listed',
+};
 
 export interface Scan {
   eligible: boolean;
